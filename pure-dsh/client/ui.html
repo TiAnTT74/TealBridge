@@ -1013,7 +1013,7 @@ function buildModUpdatePrompt(loc = {}, remote = null) {
   const repoSlug = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'TiAnTT74/TealBridge';
   const repoUrl = `https://github.com/${repoSlug}.git`;
   const branch = String(remote?.branch || 'main').trim() || 'main';
-  const localVer = `V${loc?.displayVersion || '1.0'}${loc?.shortSha ? ' · ' + loc.shortSha : ''}`;
+  const localVer = `V${loc?.displayVersion || '1.0.0'}${loc?.shortSha ? ' · ' + loc.shortSha : ''}`;
   const remoteLine = remote?.shortSha ? `\n- 目标上游最新提交：${remote.shortSha}${remote.commitMessage ? '（' + remote.commitMessage + '）' : ''}` : '';
   return `我当前目录里的 TealBridge 项目可能包含我自己魔改/新增的代码逻辑，不能用覆盖式热更新直接抹掉。请按以下信息帮我和官方仓库对比并无损合并更新：
 - 官方 Git 仓库：${repoUrl}（分支：${branch}）

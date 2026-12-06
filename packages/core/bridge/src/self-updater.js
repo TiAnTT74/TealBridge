@@ -936,11 +936,11 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
 
 function decodeXmlEntities(text = '') {
   return String(text)
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/gi, "'");
+    .replace(/&#39;|&#x27;/gi, "'")
+    .replace(/&amp;/g, '&');
 }
 
 function parseGithubAtomLatestCommit(xml = '') {
@@ -1108,7 +1108,11 @@ function assertNotDirtyGitRepo(dstDir) {
   for (const dir of candidates) {
     if (!fs.existsSync(path.join(dir, '.git'))) continue;
     const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8', windowsHide: true });
-    if (dirty.status === 0 && String(dirty.stdout || '').trim()) {
+    if (dirty.status !== 0) {
+      const reason = dirty.error?.message || String(dirty.stderr || '').trim() || `exit ${dirty.status}`;
+      throw new Error(`检测到 Git 仓库目录（${dir}）但无法确认工作区状态（${reason}），已拒绝覆盖更新以防丢失你的代码`);
+    }
+    if (String(dirty.stdout || '').trim()) {
       throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码（请先 git commit/stash 或用「魔改更新」合并）');
     }
     break;
@@ -1243,7 +1247,7 @@ export async function performOnlineUpdate({
       bridgeRoot: locateExtractedBridgeRoot(extractDir, dstDir),
       dstDir,
       method: resolvedMirrorUrl ? 'mirror-archive' : 'github-tarball',
-      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall },
+      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall, verifyInstalled },
     });
   } finally {
     try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}

@@ -1606,18 +1606,34 @@ const server = http.createServer(async (req, res) => {
         const logsDir = path.join(HERE, 'logs');
         try { fs.mkdirSync(logsDir, { recursive: true }); } catch {}
         const waiterScript = [
-          "const fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process');",
-          'setTimeout(() => {',
-          '  const dir = process.argv[1];',
-          "  const openLog = (name) => { try { return fs.openSync(path.join(dir, 'logs', name), 'a'); } catch { return 'ignore'; } };",
+          "const fs = require('node:fs'), path = require('node:path'), net = require('node:net'), { spawn } = require('node:child_process');",
+          'const dir = process.argv[1], port = Number(process.argv[2] || 3199);',
+          "const openLog = (name) => { try { return fs.openSync(path.join(dir, 'logs', name), 'a'); } catch { return 'ignore'; } };",
+          'const launch = () => {',
           "  const child = spawn(process.execPath, ['server.mjs'], {",
           "    cwd: dir, detached: true, windowsHide: true, stdio: ['ignore', openLog('client.out.log'), openLog('client.err.log')],",
           '  });',
           '  child.unref();',
           '  process.exit(0);',
-          '}, 500);',
+          '};',
+          'let tries = 0;',
+          'const waitFree = () => {',
+          '  const s = net.connect({ host: "127.0.0.1", port });',
+          '  let done = false;',
+          '  const next = (free) => {',
+          '    if (done) return; done = true;',
+          '    try { s.destroy(); } catch {}',
+          '    if (free || ++tries >= 25) return launch();',
+          '    setTimeout(waitFree, 180);',
+          '  };',
+          '  s.setTimeout(150);',
+          '  s.once("connect", () => next(false));',
+          '  s.once("timeout", () => next(false));',
+          '  s.once("error", () => next(true));',
+          '};',
+          'setTimeout(waitFree, 180);',
         ].join('\n');
-        const waiter = spawn(process.execPath, ['-e', waiterScript, HERE], {
+        const waiter = spawn(process.execPath, ['-e', waiterScript, HERE, String(PORT)], {
           cwd: HERE, detached: true, windowsHide: true, stdio: 'ignore',
         });
         waiter.unref();

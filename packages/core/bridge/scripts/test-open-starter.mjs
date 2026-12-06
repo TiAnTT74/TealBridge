@@ -1305,7 +1305,7 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
         if (String(url).includes('api.github.com')) return new Response('rate limit', { status: 403 });
         if (String(url).endsWith('/commits/main.atom')) {
           return new Response(
-            '<feed><entry><id>tag:github.com,2008:Grit::Commit/0123456789abcdef0123456789abcdef01234567</id><title>fix(updater): fallback atom &amp; client restart</title><updated>2026-12-07T01:00:00Z</updated></entry></feed>',
+            '<feed><entry><id>tag:github.com,2008:Grit::Commit/0123456789abcdef0123456789abcdef01234567</id><title>fix(updater): fallback atom &amp; client &amp;lt;restart&amp;gt;</title><updated>2026-12-07T01:00:00Z</updated></entry></feed>',
             { status: 200, headers: { 'content-type': 'application/atom+xml' } },
           );
         }
@@ -1319,7 +1319,7 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
     assert.equal(chk.hasUpdate, true);
     assert.equal(chk.remote.shortSha, '0123456');
     assert.equal(chk.remote.displayVersion, '1.0.2');
-    assert.equal(chk.remote.commitMessage, 'fix(updater): fallback atom & client restart');
+    assert.equal(chk.remote.commitMessage, 'fix(updater): fallback atom & client &lt;restart&gt;');
 
     // Client webview2-profile, DLLs, settings.json and .client-pid must be skipped on backup/update AND preserved on rollback
     const clientDir = path.join(rootDir, 'client');
@@ -1375,6 +1375,16 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
         /未提交修改/,
       );
     }
+
+    // Corrupt or unreadable .git directory must fail closed (never silently overwrite)
+    const badGitRoot = path.join(rootDir, 'bad-git');
+    const badGitBridge = path.join(badGitRoot, 'bridge');
+    fs.mkdirSync(path.join(badGitRoot, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(badGitBridge, 'src'), { recursive: true });
+    await assert.rejects(
+      () => performOnlineUpdate({ codeRoot: badGitBridge, sourceTarballDir: stagingDir, skipNpmInstall: true }),
+      /无法确认工作区状态/,
+    );
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
