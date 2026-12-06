@@ -1,5 +1,7 @@
 # TealBridge（青桥）· 极简 3 步上手说明
 
+> **还没装 Node.js / Git？** 不用自己查教程：直接把 GitHub 仓库链接发给 **Antigravity**（并说「帮我装这个」），它会自动按根目录 [`../AGENTS.md`](../AGENTS.md) 帮你装好 Node.js、免 Git 下载/克隆代码并启动控制面板。
+
 只需要自己做下面 **3 步**，剩下的全部交给你的 **Antigravity** 自动完成（若不用 Antigravity，也可以照 [本目录 `README.md`](README.md) 命令行直接跑）：
 
 1. **自备并登录 QQ 接入端（三选一，推荐使用专用小号）**

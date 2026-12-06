@@ -1,5 +1,7 @@
 # TealBridge（青桥）· 纯 DSH（WorkBuddy 国内版）QQ AI 助手 V1.0
 
+> **懒人最快用法**：没装 Node.js / Git 也不用自己配，直接把仓库链接扔给 WorkBuddy / AI 助手，它会按根目录 [`../AGENTS.md`](../AGENTS.md) 全自动安装环境并拉起控制面板。
+>
 > **快速上手（桥接侧约 5 分钟跑通；不含自备 QQ 协议端安装与账号准备，该步通常需 15~30 分钟）**：
 > 1. **环境前置**：安装 **Node.js >= 22.13**、登录 **DSH 客户端（WorkBuddy 国内版）**（并在「DSH 设置 → WorkBuddy → 国内版 → 模型列表」给默认模型 `deepseek-v4.1-flash` 勾上 **图片** 复选框，否则 QQ 发图模型看不到），并选好 QQ 接入方式（建议使用专用 QQ 小号）：
 >    - **无头/多平台端（推荐）**：活跃维护的 **Lagrange.OneBot**（`github.com/LagrangeDev`） / **LuckyLilliaBot**（`github.com/LuckyLilliaDev`）、**Satori v1**，或免框架 **腾讯官方 QQ Bot**（`q.qq.com`，账号状态以平台规则为准）；

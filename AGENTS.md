@@ -1,7 +1,14 @@
 # TealBridge（青桥）· AI Agent 协作与安全规范
 
-当用户将本仓库目录交给 Antigravity / DSH Agent 执行部署、排错或二次开发时，请严格遵守以下规则：
+当用户将本仓库目录（或仅把 GitHub 仓库链接）交给 Antigravity / DSH / Cursor 等 AI Agent 执行部署、排错或二次开发时，请严格遵守以下规则：
 
+0. **新人零基础一键接管安装协议（当用户只扔给你链接、尚未配环境时必须执行）**：
+   - **禁止**因为系统缺少 `node`、`npm` 或 `git` 就直接中断并让小白用户自己折腾；Agent 应先替用户把前置环境补齐再继续安装。
+   - **Node.js `>= 22.13.0` 检查与自动安装**：先执行 `node -v`。若未安装或低于 `22.13.0`：
+     - Windows：执行 `winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements`；安装后**立即在当前 PowerShell 刷新 `PATH`**（`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`），再复核 `node -v`；若无 `winget` 则引导去 `https://nodejs.org/` 下载 LTS 安装包。
+     - macOS / Linux：使用 `brew install node@22` 或 `nvm install 22` / `fnm install 22`。
+   - **Git 检查与免 Git 兜底**：若尚未下载代码，先查 `git --version`；有 Git 用 `git clone https://github.com/TiAnTT74/TealBridge.git`；**无 Git 时无需强迫用户先装 Git**，可直接用 PowerShell（`Invoke-WebRequest ...archive/refs/heads/main.zip` + `Expand-Archive`）或 `curl` + `unzip` 拉取并解压（如确需 Git 亦可 `winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements` 后刷新 `PATH`）。
+   - **自动选分支、装依赖、拉面板**：WorkBuddy / DSH 环境优先 `pure-dsh/`，其余（Antigravity / 通用 API Key / 本地 Ollama）默认 `pure-agy/`；执行 `npm install`、`npm test` 及 `npm run install:plugin`（`pure-agy`）或 `npm run setup:dsh`（`pure-dsh`）；Windows 运行 `<branch>\client\start-client.bat`（跨平台运行 `npm run start:agy` / `start:dsh` + `node <branch>/client/server.mjs`），最后用大白话向用户确认模型路线、QQ 协议端与白名单配置。
 1. **按需选择分支，禁止跨目录混改**：
    - `packages/core/`：共享 Monorepo 核心 workspace（`@tealbridge/core`，包含公共 `bridge/src/`、`bridge/scripts/`、`bridge/plugins/` 与 `client/` 公共脚本），由根 `package.json` 的 npm workspaces 统一挂载，改后需回归两套分支；**注意双端 `src/bridge.js` 与 `public/console.html` 为分支适配入口，修改共同安全逻辑或接口时务必保持两端同步并通过检查脚本**。
    - `pure-agy/`（`@tealbridge/pure-agy`）：仅 Antigravity CLI；工作区在 `pure-agy/agy-workspace/`，安全钩子在 `.agents/scripts/pre-tool-guard.mjs`，MCP `onebot-safe` 指向 `packages/core/bridge/src/mcp-onebot-safe.js`（启动时由 `antigravity-cli.js` 自动写入工作区/沙箱的 `mcp_config.json`；`hakimi-qq*` 目录名仅为历史升级兼容保留）。

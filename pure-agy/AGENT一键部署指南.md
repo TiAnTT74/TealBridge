@@ -10,9 +10,10 @@
 
 ## 第一步：极速环境检查
 
-1. **Node.js >= 22.13.0**（内置 `node:sqlite`，免装 Python/C++ 构建环境；在 Node 22.x 上若出现 `ExperimentalWarning` 属正常现象）：
-   - 运行 `node -v`，低于 `22.13.0` 时按平台安装：Windows 可用 `winget install OpenJS.NodeJS.LTS`；macOS 可用 `brew install node@22`；Linux 可用 `nvm install 22`。
-   - **PATH 排查**：若系统提示找不到 `node` 或 `agy`，先分别检查 `Get-Command node` / `Get-Command agy`（Windows）或 `which node agy`（macOS/Linux），将所在 `bin` 目录加入系统 `PATH` 后重启终端，或将 `agy` 绝对路径写入 `pure-agy/data/config.json` 的 `antigravityCli.cliPath`。
+1. **Node.js >= 22.13.0 & 代码拉取环境（内置 `node:sqlite`，免装 Python/C++ 构建环境；在 Node 22.x 上若出现 `ExperimentalWarning` 属正常现象）**：
+   - 运行 `node -v`，低于 `22.13.0` 或未安装时由 AI 自动按平台补齐：Windows 可执行 `winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements`（**装完后必须在当前 PowerShell 刷新环境变量**：`$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`）；macOS 可用 `brew install node@22`；Linux 可用 `nvm install 22`。
+   - **Git 为可选依赖**：已有 Git 可直接 `git clone`；若未装 Git，Windows 可 `winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements`（同样需刷新 `PATH`），或**直接跳过 Git** 下载仓库 ZIP 压缩包解压（`https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip`）。
+   - **PATH 排查**：若系统提示找不到 `node` 或 `agy`，先分别检查 `Get-Command node` / `Get-Command agy`（Windows）或 `which node agy`（macOS/Linux），将所在 `bin` 目录加入系统 `PATH` 后刷新/重开终端，或将 `agy` 绝对路径写入 `pure-agy/data/config.json` 的 `antigravityCli.cliPath`。
 2. **Antigravity CLI 登录与代理网络确认（请 AI 主动帮新手核对代理端口）**：
    - 运行 `agy --version` 确认 CLI 正常响应且已登录可用账号（仅用通用 API Key 直连模式时可跳过）。
    - **【代理端口指引】**：国内使用 Antigravity CLI 时，**代理软件只需在后台开着，不需要系统代理，也不需要 TUN 虚拟网卡**：

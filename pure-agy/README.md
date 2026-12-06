@@ -1,5 +1,7 @@
 # TealBridge（青桥）· `pure-agy`（Antigravity / 通用 API 路线）V1.0
 
+> **懒人最快用法**：没装 Node.js / Git 也不用自己配，直接把仓库链接扔给 Antigravity / AI 助手，它会按根目录 [`../AGENTS.md`](../AGENTS.md) 全自动安装环境并拉起控制面板。
+>
 > **快速上手（桥接侧约 5 分钟跑通；不含自备 QQ 协议端安装与小号准备，该步通常需 15~30 分钟）**：
 > 1. **环境前置**：安装 **Node.js >= 22.13**；准备 QQ 协议端（推荐无头 **Lagrange.OneBot** / **LuckyLilliaBot**、**Satori v1**，或免框架 **腾讯官方 QQ Bot**；若使用闭源 **SnowLuma**，须自行备妥匹配的历史旧版桌面 QQ 客户端；`NapNeko/NapCatQQ` 已归档停更仅兼容旧包）。
 > 2. **安装依赖与可选插件**（在仓库根目录执行）：

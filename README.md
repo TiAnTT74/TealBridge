@@ -7,6 +7,48 @@
 > 非商业源码可用（`PolyForm-Noncommercial-1.0.0`）：把 AI 大脑（Antigravity / WorkBuddy / 通用 API Key / 本地 Ollama）安全接入 QQ 群与私聊，自带**三步接入向导、大群防 `@` 熔断、应用层权限隔离与轻量长期记忆**。  
 > **与传统 QQ 机器人框架的区别**：Koishi / NoneBot2 偏插件脚本开发，TealBridge 专注把「大模型 Agent（CLI 工具调用 / MCP / 记忆 / 社交仿真）」开箱即用安全放进真实 QQ 群。
 
+---
+
+## 🚀 懒人最快用法：直接把链接扔给 AI（Node.js / Git 都不用提前装）
+
+如果你电脑上装了任意 AI 编程助手（如 **Antigravity / WorkBuddy / Cursor / Trae / Claude Code**），**不用自己查命令、也不用提前装 Node.js 和 Git**，直接对 AI 说这一句：
+
+```text
+帮我安装并启动这个项目：https://github.com/TiAnTT74/TealBridge
+```
+
+<details>
+<summary>🤖 给接手本链接的 AI 助手（Zero-Input Auto-Install Protocol · 展开执行标准）</summary>
+
+当用户只发来本仓库链接或目录、未预装运行环境时，AI 应按以下顺序**自动帮用户装好并启动**，不要直接抛出缺失命令让小白自己去装：
+
+1. **检查并自动安装 Node.js（要求 `>= 22.13.0`）**：
+   - 先执行 `node -v`；若不存在或版本 `< 22.13.0`：
+     - **Windows**：执行 `winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements`；安装完成后**立即在当前 PowerShell 刷新环境变量**（否则同会话仍会报找不到 `node`）：
+       ```powershell
+       $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+       ```
+       （若无 `winget`，提示用户打开 `https://nodejs.org/zh-cn` 下载 LTS 安装包并一路下一步）
+     - **macOS**：`brew install node@22`（或引导从 `https://nodejs.org/` 安装 `.pkg`）
+     - **Linux**：`nvm install 22` / `fnm install 22` 或 NodeSource 22.x
+2. **获取代码（有 Git 用 Git，没 Git 直接下 ZIP，无需卡在装 Git 上）**：
+   - 先执行 `git --version`；若用户尚未下载仓库：
+     - 已装 Git：`git clone https://github.com/TiAnTT74/TealBridge.git`
+     - **未装 Git**：可直接跳过 Git，用压缩包拉取并解压到用户指定目录（或装 Git：`winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements` 后刷新 `PATH`）：
+       ```powershell
+       # Windows PowerShell 免 Git 一键下载解压
+       Invoke-WebRequest -Uri "https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip" -OutFile "TealBridge.zip"
+       Expand-Archive -Path "TealBridge.zip" -DestinationPath "." -Force
+       ```
+3. **自动选型并安装依赖**：
+   - 若运行在 WorkBuddy / DSH 中（或检测到 `workbuddy` CLI）→ 选 `pure-dsh/`；其余情况（Antigravity CLI / 通用 API Key / 本地 Ollama）→ 选 `pure-agy/`。
+   - 进入仓库根目录运行 `npm install`、`npm test`，再按路线执行 `npm run install:plugin`（`pure-agy`）或 `npm run setup:dsh`（`pure-dsh`）。
+4. **拉起界面后再用大白话向用户要 QQ 配置**：
+   - Windows 运行 `pure-agy\client\start-client.bat`（或 `pure-dsh\client\start-client.bat`）打开桌面控制面板（`http://127.0.0.1:3199`）；macOS/Linux 运行 `npm run start:agy`（或 `start:dsh`）与 `node pure-agy/client/server.mjs`。
+   - **完整执行细则见 [`AGENTS.md`](AGENTS.md) 第 0 条与 [`pure-agy/AGENT一键部署指南.md`](pure-agy/AGENT一键部署指南.md)**；启动后只向用户确认两件事：**选哪种大模型（API Key / Antigravity / WorkBuddy）** 和 **QQ 协议接入方式（+ 管理员 QQ 与白名单群）**。
+
+</details>
+
 ### 我该选哪个目录？
 
 | 你的情况 | 选 | 说明 |
@@ -44,13 +86,48 @@ TealBridge 不附带也不分发任何闭源 QQ 客户端，通过以下四种�
 | **Satori v1 / 通用 Webhook** | Chronocat / Koishi / 自建应用 | 支持 `POST /api/channels/satori/webhook` 与 `/generic/v1/ws` |
 | **NapCatQQ（已归档 · 仅旧包兼容）** | 原 `NapNeko/NapCatQQ` 官方仓库已归档 | 如手里已有历史包/社区镜像仍可通过 OneBot v11 兼容接入 |
 
-### 1. 克隆仓库、安装依赖与离线自检
+### 1. 准备 Node.js、下载代码（免 Git 亦可）与安装依赖
 
-推荐在仓库根目录一次性安装 Monorepo 共享依赖并运行验证（`packages/core/bridge/scripts/test-open-starter.mjs` 内的 **28 项安全与功能回归**会在 `pure-agy` 和 `pure-dsh` 两个工作区各完整执行一遍，合计 56 次通过）：
+#### Step 1-A：安装 Node.js >= 22.13.0（已安装高版本可跳过）
+
+> 内置 `node:sqlite`，免装 Python / C++ 构建工具；在 Node 22.x 上首次运行若看到 `ExperimentalWarning: SQLite is an experimental feature` 属正常提示。
+
+- **Windows（二选一）**：
+  - 命令行一键装（Win10/Win11 自带 `winget`）：
+    ```powershell
+    winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements
+    ```
+    > 装完如果当前终端提示找不到 `node`，重开终端窗口（或执行 `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`）。
+  - 图形界面：去官网 [`nodejs.org/zh-cn`](https://nodejs.org/zh-cn) 下载 **LTS 长期支持版**，一路点「下一步」完成。
+- **macOS**：运行 `brew install node@22`，或从官网下载 `.pkg` 安装包。
+- **Linux**：运行 `nvm install 22`（或 `fnm install 22` / NodeSource 22.x）。
+
+#### Step 1-B：下载代码（有 Git 或无 Git 二选一）
+
+- **方式 A · 使用 Git 克隆**（没有 Git 时，Windows 可先运行 `winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements` 或到 [`git-scm.com`](https://git-scm.com/) 安装；macOS 运行 `xcode-select --install`）：
+  ```bash
+  git clone https://github.com/TiAnTT74/TealBridge.git
+  cd TealBridge
+  ```
+- **方式 B · 免装 Git 直接下载压缩包**：
+  - 网页点击本仓库右上角绿色 **`<> Code` → `Download ZIP`** 并解压；或直接终端运行：
+    ```powershell
+    # Windows PowerShell
+    Invoke-WebRequest -Uri "https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip" -OutFile "TealBridge.zip"
+    Expand-Archive -Path "TealBridge.zip" -DestinationPath "." -Force
+    cd TealBridge-main
+    ```
+    ```bash
+    # macOS / Linux
+    curl -L -o TealBridge.zip https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip
+    unzip TealBridge.zip && cd TealBridge-main
+    ```
+
+#### Step 1-C：安装依赖与离线自检
+
+在仓库根目录执行一次性安装与自检（`packages/core/bridge/scripts/test-open-starter.mjs` 内的安全与功能回归会在 `pure-agy` 和 `pure-dsh` 两个工作区各完整执行一遍）：
 
 ```bash
-git clone https://github.com/TiAnTT74/TealBridge.git
-cd TealBridge
 npm install
 npm test
 npm run privacy-scan
