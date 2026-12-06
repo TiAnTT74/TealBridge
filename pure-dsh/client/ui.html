@@ -1765,10 +1765,13 @@ async function openIsolationWizard() {
   proxyIn.value = info.proxyUrl || 'http://127.0.0.1:7890';
   const tip = document.createElement('div');
   tip.style.cssText = 'font-size:11.5px;color:var(--muted);line-height:1.55;margin-bottom:10px;';
-  tip.innerHTML = '点下面按钮后将触发一次管理员确认（UAC）：<br>1. 在弹出的向导窗口设置/输入隔离账户密码（全程不落盘）<br>2. 自动建号、授权数据目录与只读 ~/.dsh 凭证<br>3. 自动注册开机托管任务并在独立账户下重启桥接';
+  tip.innerHTML = '点下面按钮后将触发一次管理员确认（UAC），并弹出<b>可视化账号密码向导弹窗</b>：<br>1. 在弹窗里可直接切换/新建隔离本地账户，并输入密码（全程不落盘）<br>2. 自动建号、授权数据目录与只读 ~/.dsh 凭证<br>3. 自动注册开机托管任务并在独立账户下重启桥接';
+  const launchNote = document.createElement('div');
+  launchNote.style.cssText = 'display:none;margin:0 0 10px;padding:9px 11px;border-radius:9px;font-size:12px;line-height:1.5;background:rgba(22,119,255,.08);border:1px solid rgba(22,119,255,.28);color:var(--text);';
   const goBtn = document.createElement('button');
   goBtn.className = 'gc-primary';
-  goBtn.textContent = info.taskExists ? '重新登录 / 重置账户隔离向导' : '启动一键配置向导（将弹管理员确认）';
+  const defaultGoLabel = info.taskExists ? '切换隔离账户 / 重置向导（弹出可视化弹窗）' : '启动隔离向导 / 填写账号密码（弹出可视化弹窗）';
+  goBtn.textContent = defaultGoLabel;
 
   const acts = document.createElement('div');
   acts.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
@@ -1821,6 +1824,8 @@ async function openIsolationWizard() {
       return;
     }
     goBtn.disabled = true;
+    goBtn.textContent = '正在请求管理员确认（UAC）…';
+    launchNote.style.display = 'none';
     try {
       const r = await fetch(API + '/isolation/launch', {
         method: 'POST',
@@ -1829,12 +1834,15 @@ async function openIsolationWizard() {
       });
       const j = await r.json();
       if (!r.ok || !j.ok) { toast(j.error || '启动向导失败', true); return; }
-      toast('已拉起管理员配置向导窗口，请按提示完成设置与登录');
+      launchNote.textContent = '✅ 已拉起可视化账号密码向导弹窗！请在弹出的系统弹窗中选择/切换账号、输入 Windows 密码并完成配置（若被遮挡或闪烁请看底部任务栏）。';
+      launchNote.style.display = 'block';
+      toast('已拉起可视化账号密码向导弹窗');
       startPolling();
     } catch (e) {
       toast('启动失败：' + (e.message || e), true);
     } finally {
       goBtn.disabled = false;
+      goBtn.textContent = defaultGoLabel;
     }
   };
 
@@ -1864,6 +1872,7 @@ async function openIsolationWizard() {
   form.appendChild(userIn);
   form.appendChild(proxyIn);
   form.appendChild(tip);
+  form.appendChild(launchNote);
   form.appendChild(goBtn);
   box.appendChild(form);
   acts.appendChild(switchBackBtn);

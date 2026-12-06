@@ -343,8 +343,8 @@ async function launchIsolationWizard({ action = 'setup', botUser = 'TealBridgeBo
   fs.writeFileSync(argsFile, `${JSON.stringify(argsPayload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   hardenTokenFileWin32(argsFile);
   const quotePs = (s) => "'" + String(s).replace(/'/g, "''") + "'";
-  const innerCmd = `-NoProfile -ExecutionPolicy Bypass -File "${WORKER_PS1.replace(/"/g, '\\"')}" -ArgsFile "${argsFile.replace(/"/g, '\\"')}"`;
-  const launchScript = `$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -PassThru -ArgumentList ${quotePs(innerCmd)}; Write-Output $p.Id`;
+  const innerCmd = `-STA -NoProfile -ExecutionPolicy Bypass -File "${WORKER_PS1.replace(/"/g, '\\"')}" -ArgsFile "${argsFile.replace(/"/g, '\\"')}"`;
+  const launchScript = `$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Normal -PassThru -ArgumentList ${quotePs(innerCmd)}; Write-Output $p.Id`;
   let r;
   try {
     r = await ps(launchScript, 30000);
