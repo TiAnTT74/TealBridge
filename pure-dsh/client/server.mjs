@@ -1595,7 +1595,27 @@ const server = http.createServer(async (req, res) => {
           restartError = String(re?.message ?? re);
         }
       }
-      sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp && !restartError, restartError });
+      sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp && !restartError, restartError, clientRestarting: true });
+      setTimeout(() => {
+        try { server.close(); } catch {}
+        if (process.platform === 'win32') {
+          const corePs1 = path.join(CORE_CLIENT_DIR, 'client.ps1');
+          const escPs = (s) => String(s).replace(/'/g, "''");
+          const psOneLiner = fs.existsSync(corePs1)
+            ? `Start-Sleep -Milliseconds 700; & '${escPs(corePs1)}' -ClientDir '${escPs(HERE)}'`
+            : `Start-Sleep -Milliseconds 700; & '${escPs(path.join(HERE, 'start-client.bat'))}'`;
+          const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psOneLiner], {
+            cwd: HERE, stdio: 'ignore', windowsHide: true,
+          });
+          child.unref();
+        } else {
+          const child = spawn('sh', ['-c', 'sleep 0.6 && exec "$0" server.mjs', process.execPath], {
+            cwd: HERE, detached: true, stdio: 'ignore',
+          });
+          child.unref();
+        }
+        setTimeout(() => process.exit(0), 80);
+      }, 250);
     } catch (e) {
       if (!updateSucceeded && wasBridgeUp) {
         try { await startBridge(); } catch {}
@@ -1631,6 +1651,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
+  try {
+    fs.mkdirSync(path.join(HERE, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(HERE, 'logs', '.client-pid'), String(process.pid), 'utf8');
+  } catch {}
   console.log(`[TealBridge 客户端] 控制服务已启动：http://127.0.0.1:${PORT}`);
   setTimeout(() => { runAutoStart().catch(() => {}); }, 800);
   setTimeout(() => { runClientUpdateCheck({ force: false }).catch(() => {}); }, 10000).unref();

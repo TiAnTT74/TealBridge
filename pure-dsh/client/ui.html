@@ -969,11 +969,27 @@ async function applyClientUpdate(btnEl) {
     }
     if (j.restartError) {
       toast('代码已更新，但重启桥接失败：' + j.restartError, true);
+    } else if (j.clientRestarting) {
+      toast('代码更新完成，正在重启新版客户端并刷新界面…');
     } else {
       toast('代码已无损更新完成，即将刷新界面…');
     }
     try { localStorage.removeItem(UPDATE_DISMISS_KEY); } catch {}
-    setTimeout(() => location.reload(), 900);
+    if (j.clientRestarting) {
+      const waitAndReload = async () => {
+        for (let i = 0; i < 24; i += 1) {
+          await new Promise((r) => setTimeout(r, 500));
+          try {
+            const sr = await fetch(API + '/state?t=' + Date.now(), { cache: 'no-store' });
+            if (sr.ok) { location.replace(location.pathname + '?v=' + Date.now()); return; }
+          } catch {}
+        }
+        location.reload();
+      };
+      setTimeout(waitAndReload, 900);
+    } else {
+      setTimeout(() => location.reload(), 900);
+    }
     return true;
   } catch (e) {
     toast('更新失败：' + (e.message || e), true);
@@ -1107,6 +1123,7 @@ async function openUpdateModal() {
     recheckBtn.disabled = true;
     recheckBtn.textContent = '检查中…';
     applyBtn.hidden = true;
+    applyBtn.textContent = '立即无损更新';
     try {
       const r = await fetch(API + '/update/check', {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
@@ -1120,6 +1137,10 @@ async function openUpdateModal() {
       if (!res.ok || res.error) {
         mainLine.textContent = '⚠️ 检查更新未完成';
         subLine.textContent = `${locText}\n原因：${res.error || '请求失败'}`;
+        if (loc.repo) {
+          applyBtn.textContent = '仍从 GitHub 强行更新';
+          applyBtn.hidden = false;
+        }
       } else if (res.hasUpdate && res.remote) {
         const rSha = res.remote.shortSha || res.remote.version || '新版';
         mainLine.textContent = `🎉 发现上游新版本：${rSha}`;

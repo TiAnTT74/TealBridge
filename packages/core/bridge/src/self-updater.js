@@ -922,6 +922,31 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
   }
 }
 
+function decodeXmlEntities(text = '') {
+  return String(text)
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/gi, "'");
+}
+
+function parseGithubAtomLatestCommit(xml = '') {
+  const entryMatch = String(xml).match(/<entry\b[^>]*>([\s\S]*?)<\/entry>/i);
+  if (!entryMatch) return null;
+  const entry = entryMatch[1];
+  const idMatch = entry.match(/<id[^>]*>[^<]*\/([0-9a-f]{40})\s*<\/id>/i);
+  const sha = idMatch ? idMatch[1].trim() : '';
+  if (!sha) return null;
+  const titleMatch = entry.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const updatedMatch = entry.match(/<updated[^>]*>([\s\S]*?)<\/updated>/i);
+  return {
+    sha,
+    commitMessage: titleMatch ? decodeXmlEntities(titleMatch[1]).trim().split('\n')[0].trim() : '',
+    commitDate: updatedMatch ? updatedMatch[1].trim() : '',
+  };
+}
+
 export async function checkPluginUpdate({
   codeRoot = RUNTIME_CODE_ROOT,
   repo = '',
@@ -973,21 +998,57 @@ export async function checkPluginUpdate({
     };
   }
 
-  const res = await safeFetchWithRedirects(`https://api.github.com/repos/${slug}/commits/${encodeURIComponent(branch)}`, {
-    fetchImpl,
-    headers: { 'User-Agent': 'tealbridge-open-starter-updater', Accept: 'application/vnd.github+json' },
-    timeoutMs: 12_000,
-    allowedHosts,
-    allowInsecure,
-  });
-  if (!res.ok) {
-    if (res.status === 404) {
-      throw new Error(`检查更新失败（GitHub HTTP 404，仓库可能尚未设为公开或分支 ${branch} 不存在）`);
-    }
-    throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`);
+  const apiUrl = `https://api.github.com/repos/${slug}/commits/${encodeURIComponent(branch)}`;
+  const atomUrl = `https://github.com/${slug}/commits/${encodeURIComponent(branch)}.atom`;
+  let res;
+  try {
+    res = await safeFetchWithRedirects(apiUrl, {
+      fetchImpl,
+      headers: { 'User-Agent': 'tealbridge-open-starter-updater', Accept: 'application/vnd.github+json' },
+      timeoutMs: 12_000,
+      allowedHosts,
+      allowInsecure,
+    });
+  } catch (apiErr) {
+    res = { ok: false, status: 0, errorMessage: apiErr?.message || String(apiErr) };
   }
-  const data = await res.json();
-  const sha = String(data?.sha || '').trim();
+
+  let sha = '';
+  let commitDate = '';
+  let commitMessage = '';
+
+  if (res.ok) {
+    const data = await res.json();
+    sha = String(data?.sha || '').trim();
+    commitDate = String(data?.commit?.committer?.date || '');
+    commitMessage = String(data?.commit?.message || '').split('\n')[0].trim();
+  } else if (res.status === 404) {
+    throw new Error(`检查更新失败（GitHub HTTP 404，仓库可能尚未设为公开或分支 ${branch} 不存在）`);
+  } else {
+    // api.github.com 对未认证/共享代理 IP 有 60 次/小时限流（常见 403/429），自动回退到 github.com Atom 订阅检查
+    const atomRes = await safeFetchWithRedirects(atomUrl, {
+      fetchImpl,
+      headers: { 'User-Agent': 'tealbridge-open-starter-updater', Accept: 'application/atom+xml,application/xml,text/xml' },
+      timeoutMs: 12_000,
+      allowedHosts,
+      allowInsecure,
+    });
+    if (atomRes.ok) {
+      const parsed = parseGithubAtomLatestCommit(await atomRes.text());
+      if (parsed?.sha) {
+        sha = parsed.sha;
+        commitDate = parsed.commitDate;
+        commitMessage = parsed.commitMessage;
+      }
+    }
+    if (!sha) {
+      const rateHint = res.status === 403 || res.status === 429
+        ? '（共享代理 IP 可能触发了 GitHub 接口限流，请稍后再试或用本地/Git 更新）'
+        : '';
+      throw new Error(`检查更新失败（GitHub HTTP ${res.status || res.errorMessage || '网络异常'}）${rateHint}`);
+    }
+  }
+
   const hasUpdate = Boolean(sha && (!local.commitSha || local.commitSha !== sha));
   return {
     ok: true,
@@ -999,8 +1060,8 @@ export async function checkPluginUpdate({
       branch,
       commitSha: sha,
       shortSha: sha.slice(0, 7),
-      commitDate: String(data?.commit?.committer?.date || ''),
-      commitMessage: String(data?.commit?.message || '').split('\n')[0].trim(),
+      commitDate,
+      commitMessage,
     },
   };
 }

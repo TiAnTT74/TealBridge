@@ -1294,6 +1294,28 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
       }),
       /expectedSha256/,
     );
+
+    // HTTP 403 rate limit on api.github.com falls back to github.com commits/<branch>.atom cleanly
+    const { checkPluginUpdate } = await import('../src/self-updater.js');
+    const chk = await checkPluginUpdate({
+      codeRoot,
+      repo: 'TiAnTT74/TealBridge',
+      branch: 'main',
+      fetchImpl: async (url) => {
+        if (String(url).includes('api.github.com')) return new Response('rate limit', { status: 403 });
+        if (String(url).endsWith('/commits/main.atom')) {
+          return new Response(
+            '<feed><entry><id>tag:github.com,2008:Grit::Commit/0123456789abcdef0123456789abcdef01234567</id><title>fix(updater): fallback atom &amp; client restart</title><updated>2026-12-07T01:00:00Z</updated></entry></feed>',
+            { status: 200, headers: { 'content-type': 'application/atom+xml' } },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    assert.equal(chk.ok, true);
+    assert.equal(chk.hasUpdate, true);
+    assert.equal(chk.remote.shortSha, '0123456');
+    assert.equal(chk.remote.commitMessage, 'fix(updater): fallback atom & client restart');
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }

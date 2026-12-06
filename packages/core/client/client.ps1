@@ -47,6 +47,35 @@ if ($Stop) {
 $logs = Join-Path $here 'logs'
 if (-not (Test-Path $logs)) { New-Item -ItemType Directory -Path $logs | Out-Null }
 
+function Get-ClientPortPid {
+  try {
+    $c = Get-NetTCPConnection -LocalPort 3199 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return [int]$c.OwningProcess }
+  } catch { }
+  return 0
+}
+
+$portPid = Get-ClientPortPid
+if ($portPid -gt 0) {
+  $pidFile = Join-Path $logs '.client-pid'
+  $expectedPid = 0
+  if (Test-Path $pidFile) {
+    try { $expectedPid = [int]((Get-Content -LiteralPath $pidFile -Raw -Encoding UTF8).Trim()) } catch { $expectedPid = 0 }
+  }
+  if ($expectedPid -le 0 -or $portPid -ne $expectedPid) {
+    $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$portPid" -ErrorAction SilentlyContinue
+    if ($procInfo -and $procInfo.CommandLine -like '*server.mjs*') {
+      Write-Host "stopping old/other client on 3199 (PID $portPid) before launching current edition..."
+      Stop-Process -Id $portPid -Force -ErrorAction SilentlyContinue
+      Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+      for ($w = 0; $w -lt 20; $w++) {
+        Start-Sleep -Milliseconds 150
+        if (-not (Test-ClientPort)) { break }
+      }
+    }
+  }
+}
+
 if (-not (Test-ClientPort)) {
   Write-Host 'starting control service on 127.0.0.1:3199 ...'
   Start-Process -FilePath 'node' -ArgumentList 'server.mjs' -WorkingDirectory $here `
@@ -85,6 +114,8 @@ $trayExe = Join-Path $here 'TealBridgeTray.exe'
 $trayCs = Join-Path $coreClientDir 'tray.cs'
 if (-not (Test-Path $trayCs)) { $trayCs = Join-Path $here 'tray.cs' }
 if ((Test-Path $trayCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $trayExe @($trayCs, $icoPath))) {
+  Get-Process -Name 'TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 200
   try {
     $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', "/out:$trayExe")
     if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
@@ -139,6 +170,8 @@ $clientExe = Join-Path $here 'TealBridgeClient.exe'
 $launcherCs = Join-Path $coreClientDir 'launcher.cs'
 if (-not (Test-Path $launcherCs)) { $launcherCs = Join-Path $here 'launcher.cs' }
 if ((Test-Path $loaderLocal) -and (Test-Path $launcherCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $clientExe @($launcherCs, $icoPath))) {
+  Get-Process -Name 'TealBridgeClient','HakimiClient' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 200
   try {
     $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', '/platform:x64', "/out:$clientExe")
     if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
