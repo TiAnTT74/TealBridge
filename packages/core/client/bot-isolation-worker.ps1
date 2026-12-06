@@ -74,6 +74,18 @@ function Assert-Admin {
 
 $script:progForm = $null
 $script:consoleHidden = $false
+$script:traceLog = Join-Path (Join-Path $clientDir 'logs') 'isolation-wizard.log'
+
+function Write-WizardTrace([string]$Msg) {
+  try {
+    $ld = Split-Path $script:traceLog -Parent
+    if (-not (Test-Path -LiteralPath $ld)) { New-Item -ItemType Directory -Path $ld -Force | Out-Null }
+    $line = ("[{0}] pid={1} {2}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $PID, $Msg)
+    [IO.File]::AppendAllText($script:traceLog, $line + "`r`n", [Text.Encoding]::UTF8)
+  } catch {}
+}
+
+Write-WizardTrace ("launched Action={0} BotUser={1} NoGui={2}" -f $Action, $BotUser, $NoGui)
 
 function Write-WizardStep([int]$Pct, [string]$StatusText, [string]$LogLine, [string]$Color = 'White') {
   if ($LogLine) { Write-Host $LogLine -ForegroundColor $Color }
@@ -405,6 +417,12 @@ public static class IsolationUiHelper {
   [DllImport("user32.dll")]
   private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+  [DllImport("user32.dll")]
+  private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+  [DllImport("user32.dll", SetLastError = true)]
+  private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
   [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   private static extern bool LogonUserW(
     string lpszUsername,
@@ -417,6 +435,23 @@ public static class IsolationUiHelper {
   [DllImport("kernel32.dll", SetLastError = true)]
   private static extern bool CloseHandle(IntPtr hObject);
 
+  public static void ForceForeground(Form f, bool keepTopMost) {
+    if (f == null || f.IsDisposed) return;
+    try {
+      if (f.WindowState == FormWindowState.Minimized) f.WindowState = FormWindowState.Normal;
+      f.TopMost = true;
+      ShowWindow(f.Handle, 9);
+      SetWindowPos(f.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+      f.Activate();
+      f.BringToFront();
+      SetForegroundWindow(f.Handle);
+      if (!keepTopMost) {
+        SetWindowPos(f.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040);
+        f.TopMost = false;
+      }
+    } catch {}
+  }
+
   public static void HideConsoleWindow() {
     IntPtr h = GetConsoleWindow();
     if (h != IntPtr.Zero) ShowWindow(h, 0);
@@ -424,7 +459,10 @@ public static class IsolationUiHelper {
 
   public static void ShowConsoleWindow() {
     IntPtr h = GetConsoleWindow();
-    if (h != IntPtr.Zero) ShowWindow(h, 5);
+    if (h != IntPtr.Zero) {
+      ShowWindow(h, 9);
+      SetForegroundWindow(h);
+    }
   }
 
   public static bool ValidateLocalPassword(string user, string domain, string password, out int win32Err) {
@@ -690,14 +728,9 @@ public static class IsolationUiHelper {
     };
 
     form.Shown += delegate {
-      form.TopMost = true;
-      form.Activate();
-      form.BringToFront();
+      ForceForeground(form, true);
+      HideConsoleWindow();
       txtPwd.Focus();
-      var t = new Timer();
-      t.Interval = 300;
-      t.Tick += delegate { t.Stop(); t.Dispose(); if (!form.IsDisposed) form.TopMost = false; };
-      t.Start();
     };
 
     form.ShowDialog();
@@ -847,8 +880,10 @@ if (-not $NoGui) {
   try {
     Ensure-IsolationUiHelper
     $useGui = $true
+    Write-WizardTrace 'Ensure-IsolationUiHelper OK'
   } catch {
     $useGui = $false
+    Write-WizardTrace ('Ensure-IsolationUiHelper FAILED: ' + $_.Exception.Message)
   }
 }
 
@@ -860,9 +895,10 @@ if ($useGui) {
       Where-Object { $_.Enabled -and $_.Name -notin @('Administrator', 'Guest', 'DefaultAccount', 'WDAGUtilityAccount', $ownerShort) } |
       Select-Object -ExpandProperty Name
   )
-  [IsolationUiHelper]::HideConsoleWindow()
-  $script:consoleHidden = $true
+  Write-WizardTrace ('Opening ShowSetupDialog candidates=' + ($candidateUsers -join ','))
   $dlgRes = [IsolationUiHelper]::ShowSetupDialog($BotUser, $ownerShort, $ProxyUrl, [string[]]$candidateUsers, $allowLoginChoice, $allowLoginChoice)
+  $script:consoleHidden = $true
+  Write-WizardTrace ('ShowSetupDialog closed confirmed=' + [bool]($dlgRes -and $dlgRes.Confirmed))
   if (-not $dlgRes -or -not $dlgRes.Confirmed) {
     exit 0
   }
