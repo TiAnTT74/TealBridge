@@ -3,8 +3,9 @@
 #   client.ps1          -> start control service if needed, then open the app window
 #   client.ps1 -Stop    -> ask the service to exit (bridge keeps running)
 #
-# The window uses its own browser profile (client-profile\) so it never fights
-# with the user's normal Edge instance (elevation mismatch -> "Edge not responding").
+# Prefers native WebView2 window (TealBridgeClient.exe + WebView2Loader.dll) for crisp
+# high-DPI taskbar icons without Edge --app white box borders, falling back to Edge --app
+# if WebView2Loader.dll or .NET csc.exe is unavailable.
 
 param([switch]$Stop, [string]$ClientDir = '')
 
@@ -38,9 +39,7 @@ if ($Stop) {
       } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   }
-  # Shutting the control service down means the whole client is going away --
-  # take the tray with it. A red leftover icon only makes people think something broke.
-  Get-Process -Name 'TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
   Write-Host 'client service stopped (TealBridge bridge keeps running)'
   exit 0
 }
@@ -66,6 +65,91 @@ if (-not (Test-ClientPort)) {
   }
 }
 
+$cscExe = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$icoPath = Join-Path $here 'icon.ico'
+if (-not (Test-Path $icoPath)) { $icoPath = Join-Path $coreClientDir 'icon.ico' }
+
+function Test-NeedsBuild([string]$exePath, [string[]]$deps) {
+  if (-not (Test-Path $exePath)) { return $true }
+  $exeTime = (Get-Item $exePath).LastWriteTimeUtc
+  foreach ($d in $deps) {
+    if ($d -and (Test-Path $d) -and ((Get-Item $d).LastWriteTimeUtc -gt $exeTime)) {
+      return $true
+    }
+  }
+  return $false
+}
+
+# Build / refresh TealBridgeTray.exe when source or icon changed.
+$trayExe = Join-Path $here 'TealBridgeTray.exe'
+$trayCs = Join-Path $coreClientDir 'tray.cs'
+if (-not (Test-Path $trayCs)) { $trayCs = Join-Path $here 'tray.cs' }
+if ((Test-Path $trayCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $trayExe @($trayCs, $icoPath))) {
+  try {
+    $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', "/out:$trayExe")
+    if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
+    $cscArgs += @('/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll', $trayCs)
+    & $cscExe @cscArgs 2>&1 | Out-Null
+  } catch { }
+}
+if (-not (Test-Path $trayExe)) {
+  $legacyTray = Join-Path $here 'HakimiTray.exe'
+  if (Test-Path $legacyTray) { $trayExe = $legacyTray }
+}
+
+# Ensure signed WebView2Loader.dll (win-x64) is present for native crisp window mode.
+$loaderLocal = Join-Path $here 'WebView2Loader.dll'
+$loaderCore = Join-Path $coreClientDir 'WebView2Loader.dll'
+if ((-not (Test-Path $loaderLocal)) -and (Test-Path $loaderCore)) {
+  try { Copy-Item -LiteralPath $loaderCore -Destination $loaderLocal -Force } catch { }
+}
+if ((-not (Test-Path $loaderLocal)) -and [Environment]::Is64BitOperatingSystem) {
+  $tmpZip = Join-Path $logs '_tmp_wv2_nuget.zip'
+  $tmpDll = Join-Path $logs '_tmp_wv2_loader.dll'
+  try {
+    Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/microsoft.web.webview2.1.0.4370.26.nupkg' -OutFile $tmpZip -TimeoutSec 15 -UseBasicParsing
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $za = [System.IO.Compression.ZipFile]::OpenRead($tmpZip)
+    try {
+      $entry = $za.Entries | Where-Object { $_.FullName -eq 'runtimes/win-x64/native/WebView2Loader.dll' } | Select-Object -First 1
+      if ($entry) {
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $tmpDll, $true)
+      }
+    } finally {
+      $za.Dispose()
+    }
+    if (Test-Path $tmpDll) {
+      $sig = Get-AuthenticodeSignature -FilePath $tmpDll
+      if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -like '*Microsoft*') {
+        try { Copy-Item -LiteralPath $tmpDll -Destination $loaderCore -Force } catch { }
+        Copy-Item -LiteralPath $tmpDll -Destination $loaderLocal -Force
+      }
+    }
+  } catch { }
+  finally {
+    Remove-Item -LiteralPath $tmpZip, $tmpDll -Force -ErrorAction SilentlyContinue
+  }
+}
+
+# Build / refresh TealBridgeClient.exe (native WebView2 host) when source or icon changed.
+$clientExe = Join-Path $here 'TealBridgeClient.exe'
+$launcherCs = Join-Path $coreClientDir 'launcher.cs'
+if (-not (Test-Path $launcherCs)) { $launcherCs = Join-Path $here 'launcher.cs' }
+if ((Test-Path $loaderLocal) -and (Test-Path $launcherCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $clientExe @($launcherCs, $icoPath))) {
+  try {
+    $cscArgs = @('/nologo', '/target:winexe', '/platform:x64', "/out:$clientExe")
+    if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
+    $cscArgs += $launcherCs
+    & $cscExe @cscArgs 2>&1 | Out-Null
+  } catch { }
+}
+
+if ((Test-Path $clientExe) -and (Test-Path $loaderLocal)) {
+  Start-Process -FilePath $clientExe -WorkingDirectory $here
+  exit 0
+}
+
+# Fallback: Edge/Chrome app mode when native WebView2 host cannot be compiled/loaded.
 $edge = @(
   (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
   (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
@@ -74,19 +158,8 @@ $edge = @(
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 
 $profileDir = Join-Path $here 'browser-profile'
-# 2026-11-09 aligned with launcher.cs: removed --disable-gpu (WebGL falls back to
-# SwiftShader software rendering, fish-tank 3D becomes a slideshow). The old
-# --disable-features=MouseGestureEnabled did nothing: MouseGestureEnabled is an
-# Edge policy, not a feature. The real per-profile switch is
-# edge://settings/appearance/browserBehavior -> "Enable mouse gestures" and is
-# already off in this profile.
-$argList = @('--app=http://127.0.0.1:3199/', '--window-size=1180,820', '--no-first-run', '--no-default-browser-check', "--user-data-dir=$profileDir")
-
-# Single window: Edge/Chrome do NOT dedupe --app windows, every launch opens a new one.
-# Look for an existing client window (its title equals the page title) and just focus it.
-# The title is built from code points so this file stays pure ASCII (PS 5.1 reads
-# BOM-less files as ANSI, so a literal Chinese title here would be mangled).
-$pageTitle = 'TealBridge ' + [string][char]0x00B7 + ' ' + [string][char]0x9752 + [char]0x6865
+$argList = @('--app=http://127.0.0.1:3199/', '--window-size=1240,840', '--no-first-run', '--no-default-browser-check', "--user-data-dir=$profileDir")
+$pageTitle = 'TealBridge'
 $existing = Get-Process msedge, chrome -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim() -eq $pageTitle }
 if ($existing) {
@@ -103,27 +176,6 @@ if ($existing) {
   }
 }
 
-# Same as TealBridgeClient.exe: make sure the tray is there once the window is up.
-# It is what brings the window back after you close it.
-# Build TealBridgeTray.exe on first launch if missing and .NET Framework csc.exe exists.
-$trayExe = Join-Path $here 'TealBridgeTray.exe'
-$trayCs = Join-Path $coreClientDir 'tray.cs'
-if (-not (Test-Path $trayCs)) { $trayCs = Join-Path $here 'tray.cs' }
-$cscExe = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if ((-not (Test-Path $trayExe)) -and (Test-Path $trayCs) -and (Test-Path $cscExe)) {
-  try {
-    $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', "/out:$trayExe")
-    $icoPath = Join-Path $coreClientDir 'icon.ico'
-    if (-not (Test-Path $icoPath)) { $icoPath = Join-Path $here 'icon.ico' }
-    if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
-    $cscArgs += @('/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll', $trayCs)
-    & $cscExe @cscArgs 2>&1 | Out-Null
-  } catch { }
-}
-if (-not (Test-Path $trayExe)) {
-  $legacyTray = Join-Path $here 'HakimiTray.exe'
-  if (Test-Path $legacyTray) { $trayExe = $legacyTray }
-}
 if (Test-Path $trayExe) {
   if (-not (Get-Process -Name 'TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath $trayExe -WorkingDirectory $here

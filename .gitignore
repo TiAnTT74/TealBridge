@@ -18,6 +18,8 @@ audio/
 ollama/
 browser-profile/
 client-profile/
+webview2-profile/
+WebView2Loader.dll
 roles/backup/
 
 # Backups, temp files and archives

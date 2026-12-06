@@ -1123,6 +1123,36 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && p === '/icon.ico') {
+    for (const cand of [path.join(HERE, 'icon.ico'), path.join(CORE_CLIENT_DIR, 'icon.ico')]) {
+      try {
+        if (!fs.existsSync(cand)) continue;
+        const buf = fs.readFileSync(cand);
+        res.writeHead(200, { 'content-type': 'image/x-icon', 'cache-control': 'no-store' });
+        res.end(buf);
+        return;
+      } catch {}
+    }
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+
+  if (req.method === 'GET' && p === '/client-manifest.json') {
+    res.writeHead(200, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({
+      name: 'TealBridge',
+      short_name: 'TealBridge',
+      start_url: '/',
+      display: 'standalone',
+      icons: [
+        { src: '/icon.ico?v=catb2', sizes: '128x128', type: 'image/x-icon' },
+        { src: '/icon.png?v=catb2', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ],
+    }, null, 2));
+    return;
+  }
+
   // 2) 客户端自己的接口：统一走 /client/api/*，避免和桥接的 /api/* 打架
   if (req.method === 'GET' && p === '/client/api/state') {
     try { sendJson(res, 200, await state()); }

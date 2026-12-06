@@ -27,6 +27,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -56,6 +57,12 @@ class TrayState
 
 class HiddenPumpForm : Form
 {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern uint RegisterWindowMessage(string lpString);
+
+    readonly uint msgTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
+    public Action OnTaskbarCreated;
+
     protected override CreateParams CreateParams
     {
         get
@@ -65,6 +72,15 @@ class HiddenPumpForm : Form
             cp.ExStyle &= ~0x00040000; // 移除 WS_EX_APPWINDOW
             return cp;
         }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (msgTaskbarCreated != 0 && m.Msg == (int)msgTaskbarCreated && OnTaskbarCreated != null)
+        {
+            try { OnTaskbarCreated(); } catch { }
+        }
+        base.WndProc(ref m);
     }
 
     protected override void SetVisibleCore(bool value)
@@ -88,7 +104,7 @@ class TrayApp
         "bridge", "snowluma", "ollama", "tts", "asr", "netease"
     };
 
-    Form pump;                 // 只为拿一个消息泵和 Invoke 目标，屏幕外 1x1，看不见
+    HiddenPumpForm pump;       // 只为拿一个消息泵和 Invoke 目标，屏幕外 1x1，看不见
     NotifyIcon icon;
     ContextMenuStrip menu;
     System.Threading.Timer timer;
@@ -123,6 +139,10 @@ class TrayApp
         icon.Text = "TealBridge · 正在连接…";
         icon.ContextMenuStrip = menu;
         icon.Visible = true;
+        pump.OnTaskbarCreated = delegate
+        {
+            try { icon.Visible = false; icon.Visible = true; } catch { }
+        };
         // 左键单击 / 双击都开窗口；OpenClient 里有 1.2 秒防抖，
         // 否则双击会连着触发 click、click、doubleclick，开出三个窗口。
         icon.MouseClick += delegate(object s, MouseEventArgs e)
@@ -144,34 +164,40 @@ class TrayApp
     // 托盘在场时窗口是关着的，图标就是唯一的状态指示，所以值得画。
     void BuildIcons()
     {
+        int size = Math.Max(32, SystemInformation.SmallIconSize.Width * 2);
         Icon baseIcon = SystemIcons.Application;
         try
         {
             string p = Path.Combine(here, "icon.ico");
-            if (File.Exists(p)) baseIcon = new Icon(p);
+            if (!File.Exists(p))
+            {
+                string coreP = Path.GetFullPath(Path.Combine(here, "..", "..", "packages", "core", "client", "icon.ico"));
+                if (File.Exists(coreP)) p = coreP;
+            }
+            if (File.Exists(p)) baseIcon = new Icon(p, size, size);
         }
         catch { }
 
-        iconOk = WithDot(baseIcon, Color.FromArgb(46, 204, 113));   // 绿：全在线
-        iconWarn = WithDot(baseIcon, Color.FromArgb(241, 196, 15)); // 黄：部分掉线
-        iconDown = WithDot(baseIcon, Color.FromArgb(231, 76, 60));  // 红：服务没跑
+        iconOk = WithDot(baseIcon, Color.FromArgb(46, 204, 113), size);   // 绿：全在线
+        iconWarn = WithDot(baseIcon, Color.FromArgb(241, 196, 15), size); // 黄：部分掉线
+        iconDown = WithDot(baseIcon, Color.FromArgb(231, 76, 60), size);  // 红：服务没跑
     }
 
-    static Icon WithDot(Icon src, Color dot)
+    static Icon WithDot(Icon src, Color dot, int size)
     {
-        const int size = 32;
         Bitmap bmp = new Bitmap(size, size);
         using (Graphics g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.SmoothingMode = SmoothingMode.HighQuality;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             try { g.DrawIcon(src, new Rectangle(0, 0, size, size)); }
             catch { g.Clear(Color.Transparent); }
 
-            int d = 13;
+            int d = Math.Max(12, (int)Math.Round(size * 0.36));
             Rectangle outer = new Rectangle(size - d - 1, size - d - 1, d, d);
             using (SolidBrush b = new SolidBrush(dot)) g.FillEllipse(b, outer);
-            using (Pen pen = new Pen(Color.White, 2f)) g.DrawEllipse(pen, outer);
+            using (Pen pen = new Pen(Color.White, Math.Max(1.5f, size / 16f))) g.DrawEllipse(pen, outer);
         }
         // 句柄不显式销毁：整进程只建 3 个，进程退出时系统一并回收。
         return Icon.FromHandle(bmp.GetHicon());
