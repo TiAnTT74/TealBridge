@@ -148,6 +148,8 @@ function mcpEntries() {
     out += `        command: ${yamlSingleQuote(node)}\n`;
     out += `        args:\n`;
     out += `          - ${yamlSingleQuote(s.script)}\n`;
+    out += `          - '--bridge-root'\n`;
+    out += `          - ${yamlSingleQuote(REPO_ROOT)}\n`;
     // qq_wait_for_messages 最长可等 10 分钟；DSH 默认 60s 会提前掐断工具调用。
     if (s.toolCallTimeoutMs) out += `        toolCallTimeoutMs: ${s.toolCallTimeoutMs}\n`;
   }

@@ -47,7 +47,7 @@ TealBridge 本身是 AI 大脑与社交规则引擎，通过标准 **OneBot v11 
 
 ### 1. 安装依赖与一键验证
 
-推荐在**仓库根目录**一次性安装 Monorepo 共享依赖并运行全套离线测试（48 组单测与集成测试 + 脱敏扫描）：
+推荐在**仓库根目录**一次性安装 Monorepo 共享依赖并运行全套离线测试（54 组单测与集成测试 + 脱敏扫描）：
 
 ```powershell
 npm install
@@ -55,7 +55,7 @@ npm test
 npm run privacy-scan
 ```
 
-*(可选 · 仅 `pure-agy`)* 注册 Antigravity 本地插件与右侧陪伴控制台面板（**不会注入任何阻断日常写代码的全局 `PreToolUse` 钩子**）：
+*(可选 · 仅 `pure-agy`)* 注册 Antigravity 原生插件、`TealBridge` 侧边栏控制台与懒人模式 `onebot-safe` MCP（执行后建议重载一下 Antigravity 窗口，**不会注入任何阻断日常写代码的全局 `PreToolUse` 钩子**）：
 
 ```powershell
 cd pure-agy/bridge

@@ -115,7 +115,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   const usageFile = path.join(stateDir, 'antigravity-cli-usage.jsonl');
   const settingsFile = path.join(stateDir, 'antigravity-cli-settings.json');
   const ownerWorkspaceDir = path.join(stateDir, 'agy-owner-workspace');
-  const mcpServerScript = path.resolve(__CLI_DIR, 'mcp-onebot-safe.js');
+  const coreMcpScript = path.resolve(__CLI_DIR, '../../../packages/core/bridge/src/mcp-onebot-safe.js');
+  const mcpServerScript = fs.existsSync(coreMcpScript) ? coreMcpScript : path.resolve(__CLI_DIR, 'mcp-onebot-safe.js');
   const dataRootDir = path.resolve(stateDir, '..');
   let usageCache = { size: -1, mtimeMs: -1, rows: [] };
 
@@ -140,7 +141,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
           'onebot-safe': {
             command: 'node',
             args: keepCliSlim ? [mcpServerScript, '--cli-slim'] : [mcpServerScript],
-            env: { HAKIMI_DATA_DIR: dataRootDir }
+            env: { HAKIMI_DATA_DIR: dataRootDir, TEALBRIDGE_BRIDGE_ROOT: path.resolve(__CLI_DIR, '..') }
           }
         }
       }, null, 2);

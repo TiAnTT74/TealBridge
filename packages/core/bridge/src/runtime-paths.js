@@ -32,7 +32,20 @@ function isEditionBridgeDir(dir) {
     && (fs.existsSync(path.join(resolved, 'config.example.json')) || fs.existsSync(path.join(resolved, 'src', 'bridge.js')));
 }
 
+function readCliFlag(flagName) {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const cur = String(args[i] || '');
+    if (cur === flagName && i + 1 < args.length) return String(args[i + 1] || '').trim();
+    if (cur.startsWith(`${flagName}=`)) return cur.slice(flagName.length + 1).trim();
+  }
+  return '';
+}
+
 function findEditionBridgeRoot() {
+  const cliRoot = readCliFlag('--bridge-root');
+  if (cliRoot && isEditionBridgeDir(cliRoot)) return path.resolve(cliRoot);
+
   const envRoot = String(process.env.TEALBRIDGE_BRIDGE_ROOT || '').trim();
   if (envRoot && isEditionBridgeDir(envRoot)) return path.resolve(envRoot);
 

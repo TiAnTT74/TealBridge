@@ -1,0 +1,26 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "TealBridge",
+  "description": "TealBridge：在 Antigravity 侧边栏与副面板直接查看状态灯、扫码连 QQ、开关懒人模式与查看实时日志。",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "TealBridge",
+    "views": [
+      {
+        "path": "/sidebar",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "TealBridge"
+      },
+      {
+        "path": "/pane",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "TealBridge"
+      }
+    ]
+  }
+}

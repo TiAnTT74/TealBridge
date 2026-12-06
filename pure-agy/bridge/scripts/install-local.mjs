@@ -3,7 +3,9 @@
  * 将 TealBridge（青桥）安装到 Google Antigravity 原生插件目录 (scripts/install-local.mjs)
  *
  * 特点：
- * - 从 Monorepo 复制 pure-agy/bridge + packages/core 共享核心到 ~/.gemini/config/plugins/tealbridge-qq（不写 DATA_DIR，不挂全局 hooks.json）；
+ * - 在 ~/.gemini/config/plugins/tealbridge-qq/ 内自包含还原 `pure-agy/bridge` + `packages/core/bridge` 相对结构，
+ *   保持相对导入与独立运行 100% 一致，不在 ~/.gemini/config 下写入任何额外游离目录，也不挂全局 hooks.json；
+ * - 注册 Antigravity 原生侧边栏 / 副面板 Sidecar (`sidecars/hakimi_console/sidecar.json`) 与 `mcp_config.json`；
  * - 若已配置 TEALBRIDGE_DATA_DIR / HAKIMI_DATA_DIR 或持久化指针，你的 config / 记忆 / 状态 100% 保留。
  */
 
@@ -18,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const bridgeRoot = path.resolve(__dirname, '..');
 const repoRoot = path.resolve(bridgeRoot, '..', '..');
 
-export function installLocalPlugin({ destRoot = '' } = {}) {
+export function installLocalPlugin({ destRoot = '', skipNpmInstall = false } = {}) {
   const pluginsDir = destRoot
     ? path.resolve(destRoot)
     : path.join(
@@ -29,6 +31,7 @@ export function installLocalPlugin({ destRoot = '' } = {}) {
       );
   const dstDir = path.join(pluginsDir, 'tealbridge-qq');
   fs.mkdirSync(pluginsDir, { recursive: true });
+  fs.mkdirSync(dstDir, { recursive: true });
 
   const prevPkg = path.join(dstDir, 'package.json');
   const nextPkg = path.join(bridgeRoot, 'package.json');
@@ -37,29 +40,63 @@ export function installLocalPlugin({ destRoot = '' } = {}) {
 
   const filterFn = (p) => !p.includes('node_modules') && !p.includes(`${path.sep}logs${path.sep}`) && !p.endsWith('.tmp') && !p.includes('.bak');
 
-  // Install edition bridge into dstDir root + packages/core alongside so relative imports stay valid
-  for (const rel of ['package.json', 'config.example.json', 'plugin.json', 'src', 'public', 'roles', 'scripts', 'sidecars']) {
+  // Clean legacy flat-layout directories if migrating from an older install
+  for (const legacyRel of ['src', 'public', 'roles', 'scripts', 'agy-workspace-template']) {
+    const legacyPath = path.join(dstDir, legacyRel);
+    if (fs.existsSync(legacyPath)) {
+      fs.rmSync(legacyPath, { recursive: true, force: true });
+    }
+  }
+
+  // 1) Mirror pure-agy/bridge + packages/core/bridge inside dstDir so relative imports work unchanged
+  const dstBridgeRoot = path.join(dstDir, 'pure-agy', 'bridge');
+  for (const rel of ['package.json', 'config.example.json', 'plugin.json', 'README.md', 'assets', 'src', 'public', 'roles', 'scripts', 'sidecars']) {
     const src = path.join(bridgeRoot, rel);
-    if (fs.existsSync(src)) copyTreeSafeSync(src, path.join(dstDir, rel), { filter: filterFn });
+    if (fs.existsSync(src)) copyTreeSafeSync(src, path.join(dstBridgeRoot, rel), { filter: filterFn });
   }
   const coreSrc = path.join(repoRoot, 'packages', 'core', 'bridge');
   if (fs.existsSync(coreSrc)) {
-    // Copy core into dstDir so standalone plugin works self-contained AND keeps packages/core relative path working
-    const coreMirror = path.join(dstDir, 'packages', 'core', 'bridge');
-    copyTreeSafeSync(coreSrc, coreMirror, { filter: filterFn });
-    // Also mirror into sibling ../../packages/core relative depth if installed under plugins/tealbridge-qq/pure-agy/bridge
-    for (const rel of ['src', 'public', 'roles', 'scripts', 'state']) {
-      const s = path.join(coreSrc, rel);
-      if (fs.existsSync(s)) copyTreeSafeSync(s, path.join(dstDir, rel), { filter: filterFn });
-    }
+    copyTreeSafeSync(coreSrc, path.join(dstDir, 'packages', 'core', 'bridge'), { filter: filterFn });
   }
 
   const sandboxTemplateSrc = path.resolve(bridgeRoot, '..', 'agy-workspace');
   if (fs.existsSync(sandboxTemplateSrc)) {
-    copyTreeSafeSync(sandboxTemplateSrc, path.join(dstDir, 'agy-workspace-template'), { filter: filterFn });
+    copyTreeSafeSync(sandboxTemplateSrc, path.join(dstDir, 'pure-agy', 'agy-workspace'), { filter: filterFn });
   }
 
-  if (!depsUnchanged) {
+  // 2) Plugin manifest, icon, README, and Sidecar entrypoint at dstDir root for Antigravity IDE discovery
+  for (const metaRel of ['package.json', 'plugin.json', 'README.md', 'assets']) {
+    const src = path.join(bridgeRoot, metaRel);
+    if (fs.existsSync(src)) copyTreeSafeSync(src, path.join(dstDir, metaRel), { filter: filterFn });
+  }
+  const sidecarDir = path.join(dstDir, 'sidecars', 'hakimi_console');
+  fs.mkdirSync(sidecarDir, { recursive: true });
+  const sidecarJsonSrc = path.join(bridgeRoot, 'sidecars', 'hakimi_console', 'sidecar.json');
+  if (fs.existsSync(sidecarJsonSrc)) {
+    fs.copyFileSync(sidecarJsonSrc, path.join(sidecarDir, 'sidecar.json'));
+  }
+  fs.writeFileSync(
+    path.join(sidecarDir, 'main.mjs'),
+    "import '../../pure-agy/bridge/sidecars/hakimi_console/main.mjs';\n",
+    'utf8',
+  );
+
+  // 3) Write plugin mcp_config.json so Client LS / Lazy Mode can invoke qq_* tools directly
+  const mcpEntry = path.join(dstDir, 'packages', 'core', 'bridge', 'src', 'mcp-onebot-safe.js');
+  const pluginMcpConfig = {
+    mcpServers: {
+      'onebot-safe': {
+        command: 'node',
+        args: [mcpEntry],
+        env: {
+          TEALBRIDGE_BRIDGE_ROOT: bridgeRoot,
+        },
+      },
+    },
+  };
+  fs.writeFileSync(path.join(dstDir, 'mcp_config.json'), JSON.stringify(pluginMcpConfig, null, 2) + '\n', 'utf8');
+
+  if (!depsUnchanged && !skipNpmInstall) {
     execSync('npm install --omit=dev --no-audit --no-fund', { cwd: dstDir, stdio: 'inherit', windowsHide: true });
   }
   return { dstDir };

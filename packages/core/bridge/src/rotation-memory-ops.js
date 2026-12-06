@@ -1454,7 +1454,7 @@ export function createRotationMemoryOps({
         // 熔断条件：只有「没有工作会话可用」时，Gemini 降级才意味着彻底没得跑。
         // 现在回填默认走工作会话（不占 Gemini 配额），所以 Gemini 的 429 不该再
         // 让整轮回填停摆——这正是 10-25 夜里 94 个会话反复空转的原因。
-        const workerAvailable = Boolean(live.dshReady && live.live.workerSessionId !== undefined);
+        const workerAvailable = Boolean(live.dshReady && live.workerSessionId !== undefined);
         if (!workerAvailable && geminiClient?.getStatus()?.status === 'degraded') {
           log(`[memory] 工作会话不可用且 Gemini 已降级，暂停本轮历史回填`);
           break;

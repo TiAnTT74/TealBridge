@@ -1352,4 +1352,143 @@ test('CQ code ReDoS resistance, OneBot reconfigure reset, openai override lock, 
   } finally {
     fs.rmSync(bpDir, { recursive: true, force: true });
   }
+
+  // runtime-paths resolves --bridge-root for core MCP subprocesses spawned outside edition bridge dir
+  const pureDshBridge = path.join(path.resolve(__dirname, '..', '..', '..'), 'pure-dsh', 'bridge');
+  if (fs.existsSync(pureDshBridge)) {
+    const resJson = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { CODE_ROOT, resolveDataDir } from ${JSON.stringify(pathToFileURL(path.resolve(__dirname, '..', 'src', 'runtime-paths.js')).href)}; console.log(JSON.stringify({ codeRoot: CODE_ROOT, dataDir: resolveDataDir() }));`,
+        '--bridge-root',
+        pureDshBridge,
+      ],
+      { cwd: os.tmpdir(), encoding: 'utf8' },
+    );
+    const parsed = JSON.parse(resJson.trim());
+    assert.equal(path.resolve(parsed.codeRoot), path.resolve(pureDshBridge));
+    assert.equal(isPathInside(path.resolve(pureDshBridge, '..'), parsed.dataDir), true);
+  }
+});
+
+test('voice-sticker-ops falls back to local sticker-cache when add_custom_face is unsupported', async () => {
+  const { createVoiceStickerOps } = await import('../src/voice-sticker-ops.js');
+  const tmpRoot = makeTempDir('hakimi-stk-fallback-');
+  const stateDir = path.join(tmpRoot, 'state');
+  const stickerFile = path.join(stateDir, 'stickers.json');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const socialState = {
+    recentMessages: [{
+      seq: 1,
+      messageId: 'msg-1',
+      isSelf: false,
+      media: [{ kind: 'sticker', file: 'face.png', emojiId: 'raw-1' }],
+    }],
+    stickerCollectTimes: [],
+  };
+  let stickerEntries = [];
+  const ops = createVoiceStickerOps({
+    cfg: { socialV2: { sticker: { enabled: true, filterGarbageVlm: false, collect: { enabled: true, onlyExplicitSticker: false } } } },
+    ROOT: tmpRoot,
+    STATE_DIR: stateDir,
+    STICKER_FILE: stickerFile,
+    KNOWN_AGENT_TOKENS: new Set(),
+    appendActivity: () => {},
+    log: () => {},
+    sleep: async () => {},
+    botPeerTracker: { noteSelfSend: () => {} },
+    geminiClient: null,
+    MAX_MEDIA_BYTES: 4 * 1024 * 1024,
+    fetchOneBotImage: async () => ({ buffer: tinyPng, originalBuffer: tinyPng, mimeType: 'image/png', originalMimeType: 'image/png' }),
+    fetchFaceMedia: async () => null,
+    live: {},
+    hooks: {
+      getSocialV2State: () => socialState,
+      saveSocialV2State: () => {},
+      onebotSend: async () => ({}),
+      shouldAuditKey: () => false,
+      captureSendGuard: () => () => {},
+      randInt: (min) => min,
+      bot: {
+        request: async (action) => {
+          if (action === 'add_custom_face') {
+            return { status: 'failed', retcode: 1404, wording: 'add_custom_face API 不存在' };
+          }
+          return { status: 'ok', retcode: 0, data: {} };
+        },
+      },
+      getStickerEntries: () => stickerEntries,
+      setStickerEntries: (v) => { stickerEntries = v; },
+      getStickerStoreWritable: () => true,
+      setStickerStoreWritable: () => {},
+      getSingLastUsedAt: () => 0,
+      setSingLastUsedAt: () => {},
+      getStickerSyncedAt: () => 0,
+      setStickerSyncedAt: () => {},
+      getLastForcedAgentStickerSync: () => 0,
+      setLastForcedAgentStickerSync: () => {},
+    },
+  });
+
+  try {
+    const res = await ops.collectStickerV2('private:1001', '1', '开心测试');
+    assert.ok(res.emojiId.startsWith('local_'), `expected local_ fallback id, got ${res.emojiId}`);
+    assert.equal(res.entry?.source, 'manual');
+    assert.equal(res.entry?.url, '');
+    assert.equal(fs.existsSync(path.join(stateDir, 'sticker-cache', `${res.emojiId}.png`)), true);
+    assert.equal(fs.existsSync(stickerFile), true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('E2E regressions: rotation-memory typo fixed, setup-dsh --bridge-root, and pure-agy sidecar plugin install layout', async () => {
+  const rotPath = path.resolve(__dirname, '..', 'src', 'rotation-memory-ops.js');
+  const rotSrc = fs.readFileSync(rotPath, 'utf8');
+  assert.equal(/\blive\.live\b/.test(rotSrc), false);
+
+  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+  const setupDshPath = path.join(repoRoot, 'pure-dsh', 'bridge', 'scripts', 'setup-dsh.mjs');
+  if (fs.existsSync(setupDshPath)) {
+    const setupSrc = fs.readFileSync(setupDshPath, 'utf8');
+    assert.ok(setupSrc.includes("'--bridge-root'"));
+  }
+
+  const installLocalPath = path.join(repoRoot, 'pure-agy', 'bridge', 'scripts', 'install-local.mjs');
+  if (fs.existsSync(installLocalPath)) {
+    const { installLocalPlugin } = await import(pathToFileURL(installLocalPath).href);
+    const tmpPlugins = makeTempDir('hakimi-plugin-install-');
+    try {
+      const { dstDir } = installLocalPlugin({ destRoot: tmpPlugins, skipNpmInstall: true });
+      const manifest = JSON.parse(fs.readFileSync(path.join(dstDir, 'plugin.json'), 'utf8'));
+      assert.equal(manifest.name, 'tealbridge-qq');
+      assert.equal(manifest.displayName, 'TealBridge');
+      assert.equal(manifest.logo, 'assets/logo.png');
+      assert.equal(manifest.sidecars, undefined);
+      assert.equal(fs.existsSync(path.join(dstDir, 'assets', 'logo.png')), true);
+      assert.equal(fs.existsSync(path.join(dstDir, 'README.md')), true);
+
+      const sidecar = JSON.parse(fs.readFileSync(path.join(dstDir, 'sidecars', 'hakimi_console', 'sidecar.json'), 'utf8'));
+      assert.equal(sidecar.has_web_ui, true);
+      assert.equal(sidecar.display_name, 'TealBridge');
+      assert.deepEqual(sidecar.ui_config.views.map((v) => v.entrypoint), [
+        'SIDECAR_UI_ENTRYPOINT_SIDEBAR',
+        'SIDECAR_UI_ENTRYPOINT_AUX_PANE',
+      ]);
+      assert.equal(fs.existsSync(path.join(dstDir, 'sidecars', 'hakimi_console', 'main.mjs')), true);
+      assert.equal(fs.existsSync(path.join(dstDir, 'pure-agy', 'bridge', 'src', 'bridge.js')), true);
+      assert.equal(fs.existsSync(path.join(dstDir, 'packages', 'core', 'bridge', 'src', 'mcp-onebot-safe.js')), true);
+
+      const mcpCfg = JSON.parse(fs.readFileSync(path.join(dstDir, 'mcp_config.json'), 'utf8'));
+      assert.equal(fs.existsSync(mcpCfg.mcpServers['onebot-safe'].args[0]), true);
+    } finally {
+      fs.rmSync(tmpPlugins, { recursive: true, force: true });
+    }
+  }
 });

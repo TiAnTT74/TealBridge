@@ -1355,15 +1355,39 @@ export function createVoiceStickerOps({
       }
       break;
     }
-    if (lastAddError) throw lastAddError;
-    if (!addRes || addRes.status !== 'ok' || addRes.retcode !== 0) {
-      throw new Error(`add_custom_face 失败: ${addRes?.wording || addRes?.retcode || 'unknown'}`);
-    }
-    const emojiId = String(addRes.data?.emoji_id || '');
-    if (!emojiId) throw new Error('add_custom_face 未返回 emoji_id');
+    const addReason = lastAddError ? (lastAddError?.message ?? String(lastAddError)) : String(addRes?.wording || addRes?.retcode || 'unknown');
+    const isUnsupportedAddApi = !lastAddError
+      ? (addRes?.retcode === 1404 || /API\s*不存在|unsupported|not\s*found|unknown\s*action/i.test(addReason))
+      : /API\s*不存在|unsupported|not\s*found|unknown\s*action|1404/i.test(addReason);
 
-    // 强制刷新本地库，让刚收藏的表情立即可用。
-    const synced = await syncStickerLibrary(true);
+    let savedLocally = false;
+    let emojiId = '';
+    let synced = null;
+    if (!lastAddError && addRes?.status === 'ok' && addRes?.retcode === 0) {
+      emojiId = String(addRes.data?.emoji_id || '');
+      if (!emojiId) throw new Error('add_custom_face 未返回 emoji_id');
+      synced = await syncStickerLibrary(true);
+    } else if (isUnsupportedAddApi) {
+      // 标准 OneBot v11（Lagrange / LLOneBot / NapCat）无 SnowLuma add_custom_face 接口，降级落盘到本地表情缓存并可直接发送
+      const hashTag = (rawMd5 || staticMd5 || crypto.createHash('md5').update(imageBuffer).digest('hex').toUpperCase()).toLowerCase();
+      emojiId = `local_${hashTag.slice(0, 24)}`;
+      const detectExt = (buf) => {
+        if (!Buffer.isBuffer(buf) || buf.length < 12) return 'png';
+        if (buf.subarray(0, 3).toString('latin1') === 'GIF') return 'gif';
+        if (buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+        if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+        return 'png';
+      };
+      const ext = detectExt(imageBuffer);
+      fs.mkdirSync(STICKER_CACHE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(STICKER_CACHE_DIR, `${emojiId}.${ext}`), imageBuffer, { mode: 0o600 });
+      savedLocally = true;
+      log(`[sticker] 当前 OneBot 无 add_custom_face，已保存为本地可发表情 ${emojiId}.${ext}`);
+    } else if (lastAddError) {
+      throw lastAddError;
+    } else {
+      throw new Error(`add_custom_face 失败: ${addReason}`);
+    }
 
     // 无条件落库（2026-10-31 实锤修复）：SnowLuma 的 fetch_custom_face_detail 偶尔
     // 不即时回带刚 add 的 face，而下面两个打标保存分支都以「列表里能找到 emojiId」
@@ -1375,15 +1399,15 @@ export function createVoiceStickerOps({
       stickerEntries.push({
         id: emojiId,
         resId: emojiId,
-        url: `https://p.qpic.cn/qq_expression/${uinSeg}/${emojiId}/0`,
-        md5: (String(emojiId).split('_').find((seg) => /^[0-9A-F]{32}$/i.test(seg)) || '').toUpperCase(),
+        url: savedLocally ? '' : `https://p.qpic.cn/qq_expression/${uinSeg}/${emojiId}/0`,
+        md5: (savedLocally ? rawMd5 : (String(emojiId).split('_').find((seg) => /^[0-9A-F]{32}$/i.test(seg)) || '')).toUpperCase(),
         contentMd5: rawMd5,
         staticMd5,
         desc: '',
-        localNote: '',
-        tags: [],
+        localNote: cleanRemark || autoNote || '',
+        tags: autoTags,
         usage: '',
-        source: 'qq',
+        source: savedLocally ? (options.isAuto ? 'ai' : 'manual') : 'qq',
         useCount: 0,
         lastUsedAt: 0,
         lastContext: '',
@@ -1391,7 +1415,7 @@ export function createVoiceStickerOps({
         updatedAt: new Date().toISOString()
       });
       saveStickerStoreSafe({ immediate: true });
-      log(`[sticker] 新表情 ${emojiId} 已无条件落库（收藏列表同步可能有延迟）`);
+      log(`[sticker] 新表情 ${emojiId} 已无条件落库（${savedLocally ? '本地缓存模式' : '收藏列表同步可能有延迟'}）`);
     }
 
     // 表情打标与元数据记录：若 VLM 过滤时已生成标签与描述，或启用了 autoTagGemini
@@ -1436,7 +1460,7 @@ export function createVoiceStickerOps({
     }
 
     const finalRemark = cleanRemark || autoNote;
-    if (finalRemark) {
+    if (finalRemark && !savedLocally) {
       assertSendAllowed();
       const modRes = await hooks.bot.request('modify_custom_face', { emoji_id: emojiId, desc: finalRemark.slice(0, maxRemarkChars) });
       if (!modRes || modRes.status !== 'ok' || modRes.retcode !== 0) {

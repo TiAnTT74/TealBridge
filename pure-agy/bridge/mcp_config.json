@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "onebot-safe": {
+      "command": "node",
+      "args": [
+        "src/mcp-onebot-safe.js"
+      ]
+    }
+  }
+}
