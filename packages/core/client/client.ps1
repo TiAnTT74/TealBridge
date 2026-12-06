@@ -39,7 +39,7 @@ if ($Stop) {
       } |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   }
-  Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Write-Host 'client service stopped (TealBridge bridge keeps running)'
   exit 0
 }
@@ -67,7 +67,7 @@ if ($portPid -gt 0) {
     if ($procInfo -and $procInfo.CommandLine -like '*server.mjs*') {
       Write-Host "stopping old/other client on 3199 (PID $portPid) before launching current edition..."
       Stop-Process -Id $portPid -Force -ErrorAction SilentlyContinue
-      Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+      Get-Process -Name 'TealBridgeClient','HakimiClient','TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       for ($w = 0; $w -lt 20; $w++) {
         Start-Sleep -Milliseconds 150
         if (-not (Test-ClientPort)) { break }
@@ -114,7 +114,7 @@ $trayExe = Join-Path $here 'TealBridgeTray.exe'
 $trayCs = Join-Path $coreClientDir 'tray.cs'
 if (-not (Test-Path $trayCs)) { $trayCs = Join-Path $here 'tray.cs' }
 if ((Test-Path $trayCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $trayExe @($trayCs, $icoPath))) {
-  Get-Process -Name 'TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name 'TealBridgeTray','HakimiTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 200
   try {
     $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', "/out:$trayExe")
@@ -170,7 +170,7 @@ $clientExe = Join-Path $here 'TealBridgeClient.exe'
 $launcherCs = Join-Path $coreClientDir 'launcher.cs'
 if (-not (Test-Path $launcherCs)) { $launcherCs = Join-Path $here 'launcher.cs' }
 if ((Test-Path $loaderLocal) -and (Test-Path $launcherCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $clientExe @($launcherCs, $icoPath))) {
-  Get-Process -Name 'TealBridgeClient','HakimiClient' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process -Name 'TealBridgeClient','HakimiClient' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 200
   try {
     $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', '/platform:x64', "/out:$clientExe")

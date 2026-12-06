@@ -1597,25 +1597,28 @@ const server = http.createServer(async (req, res) => {
       }
       sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp && !restartError, restartError, clientRestarting: true });
       setTimeout(() => {
+        try { server.closeAllConnections?.(); } catch {}
         try { server.close(); } catch {}
-        if (process.platform === 'win32') {
-          const corePs1 = path.join(CORE_CLIENT_DIR, 'client.ps1');
-          const escPs = (s) => String(s).replace(/'/g, "''");
-          const psOneLiner = fs.existsSync(corePs1)
-            ? `Start-Sleep -Milliseconds 700; & '${escPs(corePs1)}' -ClientDir '${escPs(HERE)}'`
-            : `Start-Sleep -Milliseconds 700; & '${escPs(path.join(HERE, 'start-client.bat'))}'`;
-          const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', psOneLiner], {
-            cwd: HERE, stdio: 'ignore', windowsHide: true,
-          });
-          child.unref();
-        } else {
-          const child = spawn('sh', ['-c', 'sleep 0.6 && exec "$0" server.mjs', process.execPath], {
-            cwd: HERE, detached: true, stdio: 'ignore',
-          });
-          child.unref();
-        }
-        setTimeout(() => process.exit(0), 80);
-      }, 250);
+        const logsDir = path.join(HERE, 'logs');
+        try { fs.mkdirSync(logsDir, { recursive: true }); } catch {}
+        const waiterScript = [
+          "const fs = require('node:fs'), path = require('node:path'), { spawn } = require('node:child_process');",
+          'setTimeout(() => {',
+          '  const dir = process.argv[1];',
+          "  const openLog = (name) => { try { return fs.openSync(path.join(dir, 'logs', name), 'a'); } catch { return 'ignore'; } };",
+          "  const child = spawn(process.execPath, ['server.mjs'], {",
+          "    cwd: dir, detached: true, windowsHide: true, stdio: ['ignore', openLog('client.out.log'), openLog('client.err.log')],",
+          '  });',
+          '  child.unref();',
+          '  process.exit(0);',
+          '}, 500);',
+        ].join('\n');
+        const waiter = spawn(process.execPath, ['-e', waiterScript, HERE], {
+          cwd: HERE, detached: true, windowsHide: true, stdio: 'ignore',
+        });
+        waiter.unref();
+        setTimeout(() => process.exit(0), 60);
+      }, 180);
     } catch (e) {
       if (!updateSucceeded && wasBridgeUp) {
         try { await startBridge(); } catch {}
