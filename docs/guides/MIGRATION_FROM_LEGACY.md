@@ -21,11 +21,14 @@
 
 ## 二、4 步无损迁移执行流程
 
-### 第一步：先停旧桥接、保留个人备份
-1. 停掉旧版桌面客户端（`3199`）与旧桥接主进程（`3100`）：
-   - 若用户曾开启 Windows 独立本地账户隔离（计划任务如 `Hakimi-Bridge` 等），先用管理员权限执行 `Stop-ScheduledTask -TaskName '<旧桥接计划任务名>'`，确保 `3100` 端口释放；
+### 第一步：先停旧桥接、查隔离任务并保留个人备份
+1. **先检查是否启用过 Windows 独立账户隔离（极重要！）**：
+   - 运行 `schtasks /query /fo LIST` 或 `Get-ScheduledTask | Where-Object TaskName -match 'Hakimi|TianQing|TealBridge'`，确认旧版是否以独立小号任务（如 `Hakimi-Bridge`、`TianQing-Bridge`，用户名如 `HakimiBot`、`TianQing`）运行。
+   - **【绝对红线】一旦检测到旧版原本开了账户隔离，严禁在后面步骤因为“当前 AI 会话没有管理员权限”就改用桌面主账号直接启动 `3100` 顶替运行！**（否则会立刻消耗主人桌面端 Google 主号额度，还会因会话不在当前用户目录下引发 `conversation not found`）。
+2. 停掉旧版桌面客户端（`3199`）与旧桥接主进程（`3100`）：
+   - 若用户曾开启 Windows 独立本地账户隔离，用管理员权限停掉旧计划任务 `Stop-ScheduledTask -TaskName '<旧桥接计划任务名>'`，确保 `3100` 端口释放；
    - **QQ 客户端与既有协议端（SnowLuma / NapCat 等）无需卸载或重装**。
-2. 确认旧部署根目录 `$OLD_DIR`（包含 `bridge\config.json`、`bridge\state\`、`bridge\roles\`）。
+3. 确认旧部署根目录 `$OLD_DIR`（包含 `bridge\config.json`、`bridge\state\`、`bridge\roles\`）。
 
 ### 第二步：准备新版目录并安装精简依赖
 1. 确定全新放置路径 `$NEW_DIR`（例如用户选取的 `pure-agy` 或 `pure-dsh` 副本目录）。
@@ -74,11 +77,13 @@ foreach ($dir in @('state', 'roles', 'audio')) {
 3. **沙箱工作区与 MCP 配置切换（`pure-agy` 必查）**：
    - 新版桥接已移除 `mcp-snowluma-safe.js`，统一改用 **`packages/core/bridge/src/mcp-onebot-safe.js`**；
    - `antigravity-cli.js` 启动时会自动同步 `agy-workspace`（或插件模式下的 `data/state/agy-sandbox-workspace`）的 MCP 指向。如果用户以前在全局 `~/.gemini/config/plugins/` 或旧工作区手动注册过指向旧 `mcp-snowluma-safe.js` 的插件，请帮忙清理或更新为新路径（若使用插件面板，在新版运行 `npm run install:plugin` 即可）。
-4. **独立 Windows 小号任务迁移（仅曾启用账户隔离的用户）**：
-   - 若用户以前建过 Windows 计划任务在后台隔离启动旧 `bridge`，提醒并协助把计划任务的启动目录 / 执行路径更新到新版 `<NEW_DIR>\bridge\`（或通过新版客户端「账户隔离」向导重新生成任务；详见 [`ADVANCED_ISOLATION.md`](ADVANCED_ISOLATION.md)）。
+4. **独立 Windows 小号任务接续（仅曾启用账户隔离的用户 · 必做，严禁省略或切回主号）**：
+   - 切勿使用 `SwitchBack` 删号，也**严禁在未绑定 `TealBridge-Bridge` 前直接用当前桌面账户启动 `3100`**；
+   - 资产搬迁进 `<NEW_DIR>\data` 后，先启动新版桌面控制面板（`3199`，**不要**先点左栏「启动」）：面板会自动提示「迁移旧隔离」并预填原隔离用户名（如 `HakimiBot`）。
+   - 让用户点 **「迁移旧隔离 / 账户隔离」** 并通过一次 UAC 管理员确认，在向导中输入**原有隔离账号密码**，遇到询问是否重新登录 Google 时**直接输入 `n` 跳过**——原 `HakimiBot` 下的 Google 小号凭据与全部历史会话都会原样保留，向导会自动配置 `packages/core` 与新目录权限、禁用旧冲突任务并注册 `TealBridge-Bridge` 以原隔离小号拉起新版（详见 [`ADVANCED_ISOLATION.md`](ADVANCED_ISOLATION.md)）。
 
 ### 第四步：开机实测验收（全部打勾才算完成）
-1. 在 `<NEW_DIR>\bridge` 启动：`npm start`（或通过新版 `client\` 启动客户端）。
+1. **未开启隔离的用户**：在 `<NEW_DIR>\bridge` 启动 `npm start`（或通过新版 `client\` 启动客户端）；**原隔离用户**：通过上一步「迁移旧隔离」向导注册 `TealBridge-Bridge` 并拉起（确认 `osUser` 仍为原隔离账号如 `HakimiBot`，而非主人桌面账号）。
 2. 检查启动日志与状态：
    - [ ] 控制台监听在 `http://127.0.0.1:3100`，`GET /api/health` 检查通过；
    - [ ] 日志正常连上 OneBot / 既有 SnowLuma 端口；

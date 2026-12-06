@@ -259,12 +259,21 @@ async function getIsolationStatus({ force = false, chatBrain = null } = {}) {
   let taskExists = false;
   let taskUser = '';
   let taskRunning = false;
+  let legacyTaskName = '';
+  let legacyTaskUser = '';
+  let legacyTaskRunning = false;
   const { out } = await ps(
     `$t = Get-ScheduledTask -TaskName '${BRIDGE_BOT_TASK}' -ErrorAction SilentlyContinue; `
+    + `$leg = $null; foreach ($ln in @('TianQing-Bridge','Hakimi-Bridge')) { `
+    + `if ($ln -eq '${BRIDGE_BOT_TASK}') { continue }; `
+    + `$lt = Get-ScheduledTask -TaskName $ln -ErrorAction SilentlyContinue; `
+    + `if ($lt) { $lu = [string]$lt.Principal.UserId; `
+    + `if ($lu -match '^S-1-5-') { try { $lu = (New-Object System.Security.Principal.SecurityIdentifier($lu)).Translate([System.Security.Principal.NTAccount]).Value } catch {} }; `
+    + `$leg = @{ name = $ln; state = [string]$lt.State; user = $lu }; break } }; `
     + `if ($t) { $u = [string]$t.Principal.UserId; `
     + `if ($u -match '^S-1-5-') { try { $u = (New-Object System.Security.Principal.SecurityIdentifier($u)).Translate([System.Security.Principal.NTAccount]).Value } catch {} }; `
-    + `@{ exists = $true; state = [string]$t.State; user = $u } | ConvertTo-Json -Compress } `
-    + `else { '{"exists":false}' }`,
+    + `@{ exists = $true; state = [string]$t.State; user = $u; legacy = $leg } | ConvertTo-Json -Compress -Depth 3 } `
+    + `else { @{ exists = $false; legacy = $leg } | ConvertTo-Json -Compress -Depth 3 }`,
     6000
   );
   try {
@@ -272,6 +281,11 @@ async function getIsolationStatus({ force = false, chatBrain = null } = {}) {
     taskExists = parsed.exists === true;
     taskUser = String(parsed.user || '').trim().split('\\').pop();
     taskRunning = /running/i.test(String(parsed.state || ''));
+    if (parsed.legacy && parsed.legacy.name) {
+      legacyTaskName = String(parsed.legacy.name || '').trim();
+      legacyTaskUser = String(parsed.legacy.user || '').trim().split('\\').pop();
+      legacyTaskRunning = /running/i.test(String(parsed.legacy.state || ''));
+    }
   } catch {}
   const base = {
     currentOsUser,
@@ -279,6 +293,9 @@ async function getIsolationStatus({ force = false, chatBrain = null } = {}) {
     taskExists,
     taskUser,
     taskRunning,
+    legacyTaskName,
+    legacyTaskUser,
+    legacyTaskRunning,
     proxyUrl: String(cliCfg.proxyUrl || '').trim(),
     cliPath: String(cliCfg.cliPath || '').trim(),
     workerExists: fs.existsSync(WORKER_PS1)
@@ -1506,24 +1523,37 @@ const server = http.createServer(async (req, res) => {
     updateState.updating = true;
     const cfg = readJsonSafe(path.join(DATA_DIR, 'config.json')) || {};
     const upd = cfg.updater && typeof cfg.updater === 'object' ? cfg.updater : {};
+    const wasBridgeUp = await probe(3100);
+    let updateSucceeded = false;
     try {
-      const wasBridgeUp = await probe(3100);
+      if (wasBridgeUp) {
+        await stopBridge();
+      }
       const resUpd = await performOnlineUpdate({
         codeRoot: BRIDGE,
         repo: String(upd.repo || '').trim(),
         branch: String(upd.branch || 'main').trim(),
         mirrorArchiveUrl: String(upd.mirrorArchiveUrl || '').trim()
       });
+      updateSucceeded = true;
       lastUpdateCheckAt = 0;
       updateState.hasUpdate = false;
       updateState.local = getLocalVersionInfo(BRIDGE);
       updateState.error = '';
       updateState.message = '升级成功';
+      let restartError = '';
       if (wasBridgeUp) {
-        try { await stopBridge(); await startBridge(); } catch {}
+        try {
+          await startBridge();
+        } catch (re) {
+          restartError = String(re?.message ?? re);
+        }
       }
-      sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp });
+      sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp && !restartError, restartError });
     } catch (e) {
+      if (!updateSucceeded && wasBridgeUp) {
+        try { await startBridge(); } catch {}
+      }
       sendJson(res, 400, { ok: false, error: String(e?.message ?? e) });
     } finally {
       updateState.updating = false;

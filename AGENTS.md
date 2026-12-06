@@ -6,7 +6,7 @@
    - **先辨认新老用户（绝不盲目覆盖老目录）**：
      - 若用户递来的是 `.zip` 压缩包，先解压到一个**全新的独立目录**；先向用户确认一句（并主动查看同级/用户提供的旧路径）：**是全新安装，还是之前用过 V0.3~V0.7（旧版大肥鱼/天青/哈基米）或 V1.0.x 需要无损升级？**
      - **情况 A（已是 `V1.0.x` 分离架构）**：停服务后在仓库根目录执行 `npm run update:agy` / `npm run update:dsh`（或进入 `<branch>/bridge/` 执行 `npm run update`，离线包传 `-- --zip <新包路径>`），仅更新源码，不动 `data/` 与 `settings.json`。
-     - **情况 B（`V0.3 ~ V0.7` 旧版混放结构）**：**严禁覆盖旧目录**！严格按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步在新目录补环境并迁移旧 `bridge/` 下的 `config.json`、`state/`、`roles/`、`audio/` 至新版 `DATA_DIR`（旧 QQ/SnowLuma/NapCat 无需卸载重装，搬完后开机验证记忆、白名单与收发）。
+     - **情况 B（`V0.3 ~ V0.7` 旧版混放结构）**：**严禁覆盖旧目录**！先检查本机是否开过独立账户隔离（如计划任务 `Hakimi-Bridge` / `TianQing-Bridge` + `HakimiBot`）：**若原版已开启隔离，严禁因当前会话无管理员权限就用主人桌面账号直接启动 `3100` 顶替运行（会误烧主人主号额度并导致旧会话 `conversation not found`）**。严格按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 在新目录补环境并迁移旧 `bridge/` 下的 `config.json`、`state/`、`roles/`、`audio/` 至新版 `DATA_DIR`，然后拉起 `3199` 面板引导用户点「迁移旧隔离 / 账户隔离」填入原隔离用户名（向导问是否重登时输 `n` 跳过即可保留原登录与会话）！
      - **情况 C（全新安装）**：按下方环境补齐与启动步骤一气呵成跑通。
    - **禁止**因为系统缺少 `node`、`npm` 或 `git` 就直接中断并让小白用户自己折腾；Agent 应先替用户把前置环境补齐再继续。
    - **Node.js `>= 22.13.0` 检查与自动安装**：先执行 `node -v`。若未安装或低于 `22.13.0`：

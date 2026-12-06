@@ -28,7 +28,7 @@
    - 动手前先用大白话确认一次：*「请问你是**全新安装**，还是之前装过**老版本（大肥鱼 / 天青 / 哈基米 V0.3~V0.7 或 V1.0.x）**需要保留原有记忆、人设和白名单？如果是老用户，把旧目录路径发我（或告诉我大概位置我帮你找）。」*
    - **识别到老用户时自动分流**：
      - 若旧目录已是 `V1.0.x`（`pure-agy/` 或 `pure-dsh/` + `data/` 分离结构）：停掉旧服务后，在仓库根目录运行 `npm run update:agy`（或 `npm run update:dsh`），也可进入 `<branch>/bridge/` 运行 `npm run update`（离线包升级传 `-- --zip <新包路径>`），无损替换源码，保留全部 `data/` 与 `client/settings.json`；
-     - 若旧目录为 `V0.3 ~ V0.7`（`bridge/` 内代码与 `state/` 混放、或含 `@snowluma` / `dist-pack`）：**绝不覆盖旧目录**！严格按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步执行（停旧服务不重装 QQ → 全新目录补齐 Node.js 并 `npm install` → 留时间戳备份并搬迁 `config.json` / `state/` / `roles/` / `audio/` 至新版 `data/`、更新 MCP 指向 → 开机核对记忆条数并实测收发）。
+     - 若旧目录为 `V0.3 ~ V0.7`（`bridge/` 内代码与 `state/` 混放、或含 `@snowluma` / `dist-pack`）：**绝不覆盖旧目录**！先查本机是否开过 Windows 独立账户隔离（`Hakimi-Bridge` / `TianQing-Bridge` 等）：**若原版已隔离，严禁直接用当前桌面主号启动 `3100` 顶替运行**（会误耗主号额度并丢失旧会话），搬完 `data/` 后必须打开 `3199` 点「迁移旧隔离」填回原隔离账号名绑定新版（提示重登时输 `n` 跳过保留原凭据），全程按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 执行。
 1. **检查并自动安装 Node.js（要求 `>= 22.13.0`，新老用户均需）**：
    - 先执行 `node -v`；若不存在或版本 `< 22.13.0`：
      - **Windows**：执行 `winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements`；安装完成后**立即在当前 PowerShell 刷新环境变量**（否则同会话仍会报找不到 `node`）：

@@ -845,7 +845,10 @@ function render() {
   const bridgeLive = Boolean(bridge && bridge.up);
   const bridgeBusy = state.busy.has('bridge');
   const iso = d.isolation || {};
-  const isoTag = iso.taskExists && iso.taskUser ? `隔离于 ${iso.taskUser} · ` : '';
+  const legacyIso = !iso.taskExists && iso.legacyTaskName && iso.legacyTaskUser;
+  const isoTag = iso.taskExists && iso.taskUser
+    ? `隔离于 ${iso.taskUser} · `
+    : (legacyIso ? `⚠️ 发现旧隔离 ${iso.legacyTaskUser}（点「迁移旧隔离」绑定） · ` : '');
 
   const botRow = $('railBotRow');
   const botNameEl = $('railBotName');
@@ -866,7 +869,7 @@ function render() {
     ? (bridgeLive ? `${isoTag}在线 · 端口 3100${bridge.pids.length ? ` · PID ${bridge.pids.join(',')}` : ''}` : `${isoTag}未运行（可能是关闭状态，或刚重启）`)
     : '—';
   const isoBtn = $('bridgeIsoBtn');
-  if (isoBtn) isoBtn.textContent = iso.taskExists ? '隔离管理' : '账户隔离';
+  if (isoBtn) isoBtn.textContent = iso.taskExists ? '隔离管理' : (legacyIso ? '迁移旧隔离' : '账户隔离');
   $('bridgeStart').hidden = bridgeLive;
   $('bridgeRestart').hidden = !bridgeLive;
   $('bridgeStop').hidden = !bridgeLive;
@@ -964,7 +967,11 @@ async function applyClientUpdate(btnEl) {
       toast('更新失败：' + (j.error || '未知错误'), true);
       return false;
     }
-    toast('代码已无损更新完成，即将刷新界面…');
+    if (j.restartError) {
+      toast('代码已更新，但重启桥接失败：' + j.restartError, true);
+    } else {
+      toast('代码已无损更新完成，即将刷新界面…');
+    }
     try { localStorage.removeItem(UPDATE_DISMISS_KEY); } catch {}
     setTimeout(() => location.reload(), 900);
     return true;
@@ -1649,7 +1656,7 @@ async function openIsolationWizard() {
   form.className = 'gc-form';
   const userIn = document.createElement('input');
   userIn.placeholder = '隔离本地用户名（仅英文/数字/-/_，默认 TealBridgeBot）';
-  userIn.value = info.taskUser || (info.currentOsUser && info.currentOsUser.toLowerCase() === 'tealbridgebot' ? 'TealBridgeBot2' : 'TealBridgeBot');
+  userIn.value = info.taskUser || info.legacyTaskUser || (info.currentOsUser && info.currentOsUser.toLowerCase() === 'tealbridgebot' ? 'TealBridgeBot2' : 'TealBridgeBot');
   const proxyIn = document.createElement('input');
   proxyIn.placeholder = '代理地址（选填，例如 http://127.0.0.1:7890）';
   proxyIn.value = info.proxyUrl || 'http://127.0.0.1:7890';
@@ -1673,10 +1680,15 @@ async function openIsolationWizard() {
 
   const paintInfo = (d) => {
     const isolated = Boolean(d.taskExists && d.taskUser);
+    const hasLegacy = !isolated && Boolean(d.legacyTaskName && d.legacyTaskUser);
     stMain.textContent = isolated
       ? `✅ 已开启隔离托管（任务 \\${d.taskName} · 用户 ${d.taskUser}）`
-      : `ℹ️ 当前未开启隔离（桥接与桌面共用账户 ${d.currentOsUser || '当前用户'}）`;
-    stSub.textContent = `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'} ｜ Google 账号：${d.accountEmail || '未读取到'}`;
+      : (hasLegacy
+        ? `⚠️ 检测到旧隔离任务 \\${d.legacyTaskName}（账户 ${d.legacyTaskUser}）`
+        : `ℹ️ 当前未开启隔离（桥接与桌面共用账户 ${d.currentOsUser || '当前用户'}）`);
+    stSub.textContent = hasLegacy
+      ? `切勿直接用桌面账户（${d.currentOsUser || '主号'}）启动桥接，否则会消耗主号额度！请直接保留下方用户名「${d.legacyTaskUser}」绑定新版（问是否登录时输 n 跳过即可保留原凭据与会话）。`
+      : `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'} ｜ Google 账号：${d.accountEmail || '未读取到'}`;
     switchBackBtn.hidden = !d.taskExists;
   };
   paintInfo(info);

@@ -411,7 +411,11 @@ export function registerOneBotRoutes(add, deps) {
         });
         sendJson(res);
       } catch (err) {
-        sendJson({ ok: false, error: err?.message ?? String(err) }, 500);
+        const msg = err?.message ?? String(err);
+        const hint = (err?.code === 'EPERM' || err?.code === 'EACCES')
+          ? '（提示：当前桥接可能正运行在低权限独立隔离账户下，无权覆盖共享内核或客户端目录；请在桌面控制面板 3199 点击更新，或在主账户终端执行升级）'
+          : '';
+        sendJson({ ok: false, error: `${msg}${hint}` }, 500);
       }
     },
   });
@@ -448,7 +452,11 @@ export function registerOneBotRoutes(add, deps) {
         });
         sendJson(res);
       } catch (err) {
-        sendJson({ ok: false, error: err?.message ?? String(err) }, 500);
+        const msg = err?.message ?? String(err);
+        const hint = (err?.code === 'EPERM' || err?.code === 'EACCES')
+          ? '（提示：当前桥接可能正运行在低权限独立隔离账户下，无权覆盖共享内核或客户端目录；请在桌面控制面板 3199 点击更新，或在主账户终端执行升级）'
+          : '';
+        sendJson({ ok: false, error: `${msg}${hint}` }, 500);
       }
     },
   });

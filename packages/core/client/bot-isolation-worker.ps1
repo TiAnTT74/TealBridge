@@ -414,8 +414,21 @@ Write-Host '[2/5] Granting least-privilege ACLs & SeBatchLogonRight...' -Foregro
 $stateDir = Join-Path $resolvedDataDir 'state'
 if (-not (Test-Path $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
 
-# Grant bot read/modify on bridge, separated DATA_DIR & workspace (keeps host .gemini untouched)
+# Grant bot read/modify on bridge, separated DATA_DIR & workspace (keeps host .gemini and client/ logs private)
 & icacls $bridgeDir /grant "${botFull}:(OI)(CI)M" 2>$null | Out-Null
+$monorepoRoot = Split-Path $rootDir -Parent
+$coreDir = if ($monorepoRoot) { Join-Path $monorepoRoot 'packages\core' } else { '' }
+if ($coreDir -and (Test-Path -LiteralPath $coreDir)) {
+  & icacls $coreDir /grant "${botFull}:(OI)(CI)RX" 2>$null | Out-Null
+  $rootModules = Join-Path $monorepoRoot 'node_modules'
+  if (Test-Path -LiteralPath $rootModules) {
+    & icacls $rootModules /grant "${botFull}:(OI)(CI)RX" 2>$null | Out-Null
+  }
+  $rootPkg = Join-Path $monorepoRoot 'package.json'
+  if (Test-Path -LiteralPath $rootPkg) {
+    & icacls $rootPkg /grant "${botFull}:R" 2>$null | Out-Null
+  }
+}
 if ($resolvedDataDir -and ($resolvedDataDir -ne $bridgeDir)) {
   & icacls $resolvedDataDir /grant "${botFull}:(OI)(CI)M" 2>$null | Out-Null
 }
@@ -571,6 +584,17 @@ if ($doLogin -eq 'Y') {
 # [4/5] Stop old bridge & register Scheduled Task
 Write-Host "[4/5] Stopping old bridge & registering Scheduled Task \$TaskName..." -ForegroundColor Cyan
 Stop-RunningBridge
+foreach ($legName in @('Hakimi-Bridge', 'TianQing-Bridge')) {
+  if ($legName -ieq $TaskName) { continue }
+  $legTask = Get-ScheduledTask -TaskName $legName -ErrorAction SilentlyContinue
+  if ($legTask -and ([string]$legTask.State -ne 'Disabled')) {
+    try { & schtasks.exe /end /tn $legName 2>$null | Out-Null } catch {}
+    try {
+      Disable-ScheduledTask -TaskName $legName -ErrorAction SilentlyContinue | Out-Null
+      Write-Host "  Info: Disabled legacy task \$legName to prevent port $Port conflict (definition kept)." -ForegroundColor Yellow
+    } catch {}
+  }
+}
 
 $sddl = "D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;$ownerSid)(A;;FRFX;;;$botSid)"
 $svc = New-Object -ComObject 'Schedule.Service'
