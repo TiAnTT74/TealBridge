@@ -1160,7 +1160,16 @@ export class OneBotClient extends EventEmitter {
   /**
    * 发送一个 OneBot v11 动作并返回原始信封 `{ status, retcode, data, wording, echo }`
    */
+  async _ensureActionAllowed(action, params = {}, options = {}) {
+    if (!options || !options.__actionGuarded) {
+      if (typeof this._actionGuard === 'function') {
+        await this._actionGuard({ action, params, options: options || {} });
+      }
+    }
+  }
+
   async request(action, params = {}, options = {}) {
+    await this._ensureActionAllowed(action, params, options);
     const sock = this._pickActionSocket();
     if (sock) {
       try {
@@ -1201,10 +1210,9 @@ export class OneBotClient extends EventEmitter {
   }
 
   async call(action, params = {}, options = {}) {
-    if (typeof this._actionGuard === 'function') {
-      await this._actionGuard({ action, params, options });
-    }
-    const response = await this.request(action, params, options);
+    const safeOpts = options && typeof options === 'object' ? options : {};
+    await this._ensureActionAllowed(action, params, safeOpts);
+    const response = await this.request(action, params, { ...safeOpts, __actionGuarded: true });
     const ok = response?.status === 'ok' || response?.status === 'async' || response?.retcode === 0 || response?.retcode === 1;
     if (!ok || (typeof response?.retcode === 'number' && response.retcode !== 0 && response.retcode !== 1)) {
       throw new OneBotApiError(response, action);

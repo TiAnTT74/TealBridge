@@ -104,9 +104,11 @@ if ((-not (Test-Path $loaderLocal)) -and (Test-Path $loaderCore)) {
   try { Copy-Item -LiteralPath $loaderCore -Destination $loaderLocal -Force } catch { }
 }
 if ((-not (Test-Path $loaderLocal)) -and [Environment]::Is64BitOperatingSystem) {
-  $tmpZip = Join-Path $logs '_tmp_wv2_nuget.zip'
-  $tmpDll = Join-Path $logs '_tmp_wv2_loader.dll'
+  $expectedSha256 = '37996D81F0F3A13E93549F74F722FCE25D70B00E93E4A470C34B75D7231BFD1D'
+  $tmpZip = Join-Path $logs "_tmp_wv2_$PID.zip"
+  $tmpDll = Join-Path $logs "_tmp_wv2_$PID.dll"
   try {
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
     Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/microsoft.web.webview2.1.0.4370.26.nupkg' -OutFile $tmpZip -TimeoutSec 15 -UseBasicParsing
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $za = [System.IO.Compression.ZipFile]::OpenRead($tmpZip)
@@ -120,7 +122,8 @@ if ((-not (Test-Path $loaderLocal)) -and [Environment]::Is64BitOperatingSystem) 
     }
     if (Test-Path $tmpDll) {
       $sig = Get-AuthenticodeSignature -FilePath $tmpDll
-      if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -like '*Microsoft*') {
+      $hash = (Get-FileHash -LiteralPath $tmpDll -Algorithm SHA256).Hash
+      if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -like '*Microsoft*' -and $hash -eq $expectedSha256) {
         try { Copy-Item -LiteralPath $tmpDll -Destination $loaderCore -Force } catch { }
         Copy-Item -LiteralPath $tmpDll -Destination $loaderLocal -Force
       }
@@ -137,7 +140,7 @@ $launcherCs = Join-Path $coreClientDir 'launcher.cs'
 if (-not (Test-Path $launcherCs)) { $launcherCs = Join-Path $here 'launcher.cs' }
 if ((Test-Path $loaderLocal) -and (Test-Path $launcherCs) -and (Test-Path $cscExe) -and (Test-NeedsBuild $clientExe @($launcherCs, $icoPath))) {
   try {
-    $cscArgs = @('/nologo', '/target:winexe', '/platform:x64', "/out:$clientExe")
+    $cscArgs = @('/nologo', '/target:winexe', '/codepage:65001', '/platform:x64', "/out:$clientExe")
     if (Test-Path $icoPath) { $cscArgs += "/win32icon:$icoPath" }
     $cscArgs += $launcherCs
     & $cscExe @cscArgs 2>&1 | Out-Null

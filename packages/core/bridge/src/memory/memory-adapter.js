@@ -186,6 +186,9 @@ export function createMemoryAdapter({ builtin = null, getConfig = () => ({}), lo
         maxChars: Number(params.maxChars) || 1000,
         maxItems: Number(params.maxItems) || 10,
         mode: String(params.mode || 'full'),
+        ...(typeof params.expandQuotes === 'boolean' ? { expandQuotes: params.expandQuotes } : {}),
+        ...(typeof params.skipBareTexts === 'boolean' ? { skipBareTexts: params.skipBareTexts } : {}),
+        ...(Number.isFinite(Number(params.maxCoreItems)) ? { maxCoreItems: Number(params.maxCoreItems) } : {}),
       }, { apiKey: cfg.apiKey, timeoutMs: cfg.timeoutMs });
 
       stats.externalSuccess += 1;
@@ -249,6 +252,9 @@ export function createMemoryAdapter({ builtin = null, getConfig = () => ({}), lo
       privateNotes: Array.isArray(extRes?.privateNotes) ? extRes.privateNotes : [],
       injectedItems: Number(extRes?.injectedItems) || extItems.length || (extPrompt ? 1 : 0),
       injectedBareList: Array.isArray(extRes?.injectedBareList) ? extRes.injectedBareList : [],
+      ...(extRes?.quoteExpandedCount !== undefined ? { quoteExpandedCount: Number(extRes.quoteExpandedCount) || 0 } : {}),
+      ...(extRes?.foldedCount !== undefined ? { foldedCount: Number(extRes.foldedCount) || 0 } : {}),
+      ...(extRes?.timeWindow !== undefined ? { timeWindow: extRes.timeWindow } : {}),
       engine: 'external-http',
       fallbackUsed: false,
     };

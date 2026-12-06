@@ -1532,3 +1532,67 @@ test('botPermissions runtime actionGuard blocks delete_msg/sendForward and auton
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('OneBotClient.request cannot bypass actionGuard and memoryAdapter preserves retrieve options/meta', async () => {
+  let guardedAction = '';
+  const directClient = new OneBotClient({
+    mode: 'ws',
+    wsUrl: 'ws://127.0.0.1:3001',
+    reconnect: false,
+    actionGuard: ({ action }) => {
+      guardedAction = action;
+      if (action === 'delete_msg') throw new Error('blocked via request()');
+    },
+  });
+  await assert.rejects(() => directClient.request('delete_msg', { message_id: 1 }), /blocked via request/);
+  assert.equal(guardedAction, 'delete_msg');
+
+  const dir = makeTempDir('hakimi-role-');
+  try {
+    const bp2 = createBotPermissionsManager({ stateDir: dir });
+    bp2.setConfig({
+      global: { autonomousSpeak: true },
+      roles: { autonomous: { autonomousSpeak: false }, owner: { autonomousSpeak: true } },
+    });
+    assert.equal(bp2.checkAction({ action: 'autonomousSpeak', groupId: '100', role: 'autonomous' }).allowed, false);
+    assert.equal(bp2.checkAction({ action: 'autonomousSpeak', groupId: '100', role: 'owner' }).allowed, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  let capturedBody = null;
+  const httpMod = await import('node:http');
+  const srv = httpMod.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      capturedBody = JSON.parse(raw || '{}');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        promptText: 'EXT',
+        facts: ['f1'],
+        quoteExpandedCount: 2,
+        foldedCount: 1,
+        timeWindow: '7d',
+      }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const port = srv.address().port;
+    const adapter = createMemoryAdapter({
+      builtin: { retrieve: async () => ({ promptText: 'BI', facts: [] }) },
+      getConfig: () => ({ enabled: true, mode: 'external-http', endpoint: `http://127.0.0.1:${port}`, timeoutMs: 2000, fallbackToBuiltin: false }),
+    });
+    const out = await adapter.retrieve({ chatKey: 'group:1', query: 'q', expandQuotes: true, skipBareTexts: false, maxCoreItems: 6 });
+    assert.equal(capturedBody.expandQuotes, true);
+    assert.equal(capturedBody.skipBareTexts, false);
+    assert.equal(capturedBody.maxCoreItems, 6);
+    assert.equal(out.quoteExpandedCount, 2);
+    assert.equal(out.foldedCount, 1);
+    assert.equal(out.timeWindow, '7d');
+  } finally {
+    srv.close();
+  }
+});

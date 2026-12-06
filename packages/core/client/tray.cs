@@ -533,6 +533,21 @@ class TrayApp
             MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK;
     }
 
+    static string ReadClientToken()
+    {
+        try
+        {
+            string p = Path.Combine(here, "logs", ".client-token");
+            if (File.Exists(p))
+            {
+                string tok = File.ReadAllText(p, System.Text.Encoding.UTF8).Trim();
+                if (tok.Length > 0) return tok;
+            }
+        }
+        catch { }
+        return "";
+    }
+
     // Proxy 显式置空：本机回环绝对不能走系统代理（用户开着 FlClash，
     // 个别情况下系统代理会把 127.0.0.1 也卷进去，然后就一直超时）。
     static HttpWebRequest MakeReq(string path, int timeoutMs)
@@ -542,6 +557,8 @@ class TrayApp
         req.ReadWriteTimeout = timeoutMs;
         req.Proxy = null;
         req.KeepAlive = false;
+        string tok = ReadClientToken();
+        if (tok.Length > 0) req.Headers["x-client-token"] = tok;
         return req;
     }
 

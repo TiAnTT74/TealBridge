@@ -251,6 +251,7 @@ static class Launcher
         long _newWinToken;
         Icon _bigIcon;
         Icon _smallIcon;
+        bool _wasMaximized;
 
         public bool WebViewFailed { get; private set; }
 
@@ -312,7 +313,8 @@ static class Launcher
             }
             catch { }
 
-            ClientSize = new Size(defW, defH);
+            Size = new Size(defW, defH);
+            _wasMaximized = maximized;
             if (maximized) WindowState = FormWindowState.Maximized;
         }
 
@@ -322,8 +324,9 @@ static class Launcher
             {
                 string dir = Path.GetDirectoryName(_boundsFile);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                int maxFlag = WindowState == FormWindowState.Maximized ? 1 : 0;
-                Size sz = WindowState == FormWindowState.Normal ? ClientSize : RestoreBounds.Size;
+                bool isMax = WindowState == FormWindowState.Maximized || (WindowState == FormWindowState.Minimized && _wasMaximized);
+                int maxFlag = isMax ? 1 : 0;
+                Size sz = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
                 if (sz.Width >= 400 && sz.Height >= 300)
                 {
                     File.WriteAllText(_boundsFile, sz.Width + "," + sz.Height + "," + maxFlag);
@@ -382,7 +385,11 @@ static class Launcher
 
         public void OnEnvironmentCreated(int errorCode, ICoreWebView2Environment env)
         {
-            if (IsDisposed) return;
+            if (IsDisposed)
+            {
+                if (env != null) { try { Marshal.ReleaseComObject(env); } catch { } }
+                return;
+            }
             if (errorCode < 0 || env == null)
             {
                 HandleInitFailure("OnEnvironmentCreated hr=0x" + errorCode.ToString("X8"));
@@ -403,7 +410,15 @@ static class Launcher
 
         public void OnControllerCreated(int errorCode, ICoreWebView2Controller ctrl)
         {
-            if (IsDisposed) return;
+            if (IsDisposed)
+            {
+                if (ctrl != null)
+                {
+                    try { ctrl.Close(); } catch { }
+                    try { Marshal.ReleaseComObject(ctrl); } catch { }
+                }
+                return;
+            }
             if (errorCode < 0 || ctrl == null)
             {
                 HandleInitFailure("OnControllerCreated hr=0x" + errorCode.ToString("X8"));
@@ -458,9 +473,22 @@ static class Launcher
             try { Close(); } catch { }
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x02E0) // WM_DPICHANGED
+            {
+                SyncWebViewBounds();
+            }
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            if (WindowState != FormWindowState.Minimized)
+            {
+                _wasMaximized = (WindowState == FormWindowState.Maximized);
+            }
             SyncWebViewBounds();
         }
 
@@ -511,8 +539,16 @@ static class Launcher
                 }
             }
             catch { }
-            try { if (_bigIcon != null) _bigIcon.Dispose(); } catch { }
-            try { if (_smallIcon != null) _smallIcon.Dispose(); } catch { }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                try { if (_bigIcon != null) { _bigIcon.Dispose(); _bigIcon = null; } } catch { }
+                try { if (_smallIcon != null) { _smallIcon.Dispose(); _smallIcon = null; } } catch { }
+            }
         }
     }
 
@@ -619,15 +655,34 @@ static class Launcher
         return "";
     }
 
+    static string ReadClientToken(string here)
+    {
+        try
+        {
+            string p = Path.Combine(here, "logs", ".client-token");
+            if (File.Exists(p))
+            {
+                string tok = File.ReadAllText(p, Encoding.UTF8).Trim();
+                if (tok.Length > 0) return tok;
+            }
+        }
+        catch { }
+        return "";
+    }
+
     static bool RequestShutdown()
     {
         try
         {
+            string here = AppDomain.CurrentDomain.BaseDirectory;
             var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + PORT + "/client/api/shutdown");
             req.Method = "POST";
             req.ContentType = "application/json";
+            req.Proxy = null;
             req.Timeout = 3000;
             req.ReadWriteTimeout = 3000;
+            string tok = ReadClientToken(here);
+            if (tok.Length > 0) req.Headers["x-client-token"] = tok;
             byte[] body = Encoding.UTF8.GetBytes("{}");
             req.ContentLength = body.Length;
             using (var s = req.GetRequestStream()) s.Write(body, 0, body.Length);

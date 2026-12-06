@@ -1272,11 +1272,16 @@ export function registerSocialV2CoreRoutes(add, deps) {
                 blocked.statusCode = 403;
                 throw blocked;
               }
+              const actionOpts = {
+                chatKey: key,
+                groupId: kind === 'group' ? String(id) : '',
+                role: (kind === 'private' && cfg.ownerQQ && String(id) === String(cfg.ownerQQ)) ? 'owner' : 'member',
+              };
               if (kind === 'group') {
-                await bot.raw('group_poke', { group_id: id, user_id: Number(targetUserId) });
+                await bot.raw('group_poke', { group_id: id, user_id: Number(targetUserId) }, actionOpts);
               } else {
                 // 私聊拍一拍：send_poke 自动路由到当前私聊对象
-                await bot.raw('send_poke', { user_id: id });
+                await bot.raw('send_poke', { user_id: id }, actionOpts);
               }
               botPermissions?.recordPoke?.(kind === 'group' ? String(id) : key);
               st.lastActionAt = now;
@@ -1407,6 +1412,10 @@ export function registerSocialV2CoreRoutes(add, deps) {
                 message_id: Number.isSafeInteger(Number(resolvedMsgId)) ? Number(resolvedMsgId) : resolvedMsgId,
                 emoji_id: mappedEmoji,
                 set: setFlag
+              }, {
+                chatKey: key,
+                groupId: kind === 'group' ? String(id) : '',
+                role: (kind === 'private' && cfg.ownerQQ && String(id) === String(cfg.ownerQQ)) ? 'owner' : 'member',
               });
               st.lastActionAt = now;
               st.wakeConfig.noActionCount = 0;

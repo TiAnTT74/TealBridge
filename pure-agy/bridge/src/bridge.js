@@ -8584,11 +8584,16 @@ function gameBrain() {
     const isDirectWake = DIRECT_WAKE_REASONS.has(candidateReason)
       || String(candidateReason).startsWith('speaker:')
       || Boolean(quoteTargetIsSelf);
-    if (botPermissions && key.startsWith('group:') && !isDirectWake) {
+    const isExplicitWake = isDirectWake
+      || String(candidateReason).startsWith('keyword:')
+      || candidateReason === 'question'
+      || Boolean(options?.isOwner);
+    if (botPermissions && key.startsWith('group:') && !isExplicitWake) {
       const gid = key.slice('group:'.length);
-      const autoPerm = botPermissions.checkAction({ action: 'autonomousSpeak', groupId: gid, role: 'member' });
+      const autoRole = options?.isOwner ? 'owner' : 'autonomous';
+      const autoPerm = botPermissions.checkAction({ action: 'autonomousSpeak', groupId: gid, role: autoRole });
       if (!autoPerm.allowed) {
-        log(`[bot-permissions] 拦截群内自主插话 ${key} (${candidateReason}): ${autoPerm.reason || '权限策略已禁止'}`);
+        log(`[bot-permissions] 拦截群内自主插话 ${key} (${candidateReason}, role=${autoRole}): ${autoPerm.reason || '权限策略已禁止'}`);
         return null;
       }
     }
@@ -9837,7 +9842,7 @@ function gameBrain() {
     if (socialV2.paused || currentMode !== 'reserved2') return;
     if (!isSessionAllowedInCurrentMode(key)) return;
     if (!isProactiveEligibleKeyV2(key)) return;
-    if (key.startsWith('group:') && botPermissions && !botPermissions.checkAction({ action: 'autonomousSpeak', groupId: key.slice('group:'.length), role: 'member' }).allowed) return;
+    if (key.startsWith('group:') && botPermissions && !botPermissions.checkAction({ action: 'autonomousSpeak', groupId: key.slice('group:'.length), role: 'autonomous' }).allowed) return;
     const st = getSocialV2State(key);
     if (st.proactiveTimer) return;
     const p = cfg.socialV2?.proactive ?? {};
@@ -10181,16 +10186,54 @@ function gameBrain() {
     actionGuard: ({ action, params, options }) => {
       if (!botPermissions) return;
       const cleanAction = String(action || '').replace(/^\/+/, '');
-      if (cleanAction === 'delete_msg') {
-        const groupId = String(options?.groupId ?? params?.group_id ?? '').replace(/\D/g, '');
-        const perm = botPermissions.checkAction({ action: 'deleteMsg', groupId, role: options?.role || 'member' });
+      const baseAction = cleanAction.replace(/_async$/, '');
+      const chatKey = String(options?.chatKey || '');
+      const keyGroupMatch = /^group:(\d+)$/.exec(chatKey);
+      const groupId = String(options?.groupId ?? params?.group_id ?? (keyGroupMatch ? keyGroupMatch[1] : '')).replace(/\D/g, '');
+      const uid = params?.user_id;
+      const isOwnerRole = options?.role === 'owner'
+        || (Boolean(cfg.ownerQQ) && chatKey === `private:${String(cfg.ownerQQ)}`)
+        || (Boolean(cfg.ownerQQ) && Boolean(uid) && String(uid) === String(cfg.ownerQQ) && !groupId);
+      const role = options?.role || (isOwnerRole ? 'owner' : 'member');
+
+      if (baseAction === 'delete_msg') {
+        const isKnownPrivate = chatKey.startsWith('private:');
+        if (!groupId && !isKnownPrivate && role !== 'owner') {
+          const bpCfg = botPermissions.getConfig?.() || {};
+          const anyGroupBlocked = Object.values(bpCfg.groups || {}).some((g) => g && g.deleteMsg === false);
+          if (anyGroupBlocked || bpCfg.global?.deleteMsg === false) {
+            throw new Error('缺少群聊上下文：存在禁用撤回策略时禁止无作用域调用 delete_msg');
+          }
+        }
+        const perm = botPermissions.checkAction({ action: 'deleteMsg', groupId, role });
         if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止撤回消息 (deleteMsg)');
-      } else if (cleanAction === 'send_group_forward_msg' || cleanAction === 'send_private_forward_msg' || cleanAction === 'send_forward_msg') {
-        const groupId = String(options?.groupId ?? params?.group_id ?? '').replace(/\D/g, '');
-        const uid = params?.user_id;
-        const role = options?.role || ((uid && cfg.ownerQQ && String(uid) === String(cfg.ownerQQ) && cleanAction === 'send_private_forward_msg') ? 'owner' : 'member');
+        return;
+      }
+
+      const hasForwardSegment = Array.isArray(params?.message)
+        && params.message.some((seg) => seg && (seg.type === 'node' || seg.type === 'forward'));
+      if (
+        baseAction === 'send_group_forward_msg' ||
+        baseAction === 'send_private_forward_msg' ||
+        baseAction === 'send_forward_msg' ||
+        baseAction === 'forward_group_single_msg' ||
+        baseAction === 'forward_friend_single_msg' ||
+        ((baseAction === 'send_msg' || baseAction === 'send_group_msg' || baseAction === 'send_private_msg') && hasForwardSegment)
+      ) {
         const perm = botPermissions.checkAction({ action: 'sendForward', groupId, role });
         if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止合并转发 (sendForward)');
+        return;
+      }
+
+      if (baseAction === 'group_poke' || baseAction === 'friend_poke' || baseAction === 'send_poke') {
+        const perm = botPermissions.checkAction({ action: 'sendPoke', groupId, role });
+        if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止拍一拍 (sendPoke)');
+        return;
+      }
+
+      if (baseAction === 'set_msg_emoji_like') {
+        const perm = botPermissions.checkAction({ action: 'emojiLike', groupId, role });
+        if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止贴表情回应 (emojiLike)');
       }
     }
   });

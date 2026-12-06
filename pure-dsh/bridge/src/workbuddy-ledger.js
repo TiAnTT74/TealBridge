@@ -6,8 +6,8 @@ function vaultBase() {
   return path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'workbuddy-vault');
 }
 const CACHE_TTL_MS = 60 * 1000; // 60s 缓存
-let creditsCache = { global: null, cn: null, lastFetch: 0 };
-let modelsCache = { global: null, cn: null, lastFetch: 0 };
+let creditsCache = { global: null, cn: null, lastFetch: { global: 0, cn: 0 } };
+let modelsCache = { global: null, cn: null, lastFetch: { global: 0, cn: 0 } };
 
 /** 读取某个区域 vault 内的全部凭据账号 */
 export function getVaultAccounts(region = 'global') {
@@ -84,7 +84,8 @@ async function fetchUserResource(acc) {
 /** 查询指定区域的积分看板详情 */
 export async function getCreditOverview(region = 'global', forceRefresh = false) {
   const now = Date.now();
-  if (!forceRefresh && creditsCache[region] && (now - creditsCache.lastFetch < CACHE_TTL_MS)) {
+  const lastAt = Number(creditsCache.lastFetch?.[region] || 0);
+  if (!forceRefresh && creditsCache[region] && (now - lastAt < CACHE_TTL_MS)) {
     return creditsCache[region];
   }
 
@@ -111,7 +112,7 @@ export async function getCreditOverview(region = 'global', forceRefresh = false)
   };
 
   creditsCache[region] = result;
-  creditsCache.lastFetch = now;
+  creditsCache.lastFetch[region] = now;
   return result;
 }
 
