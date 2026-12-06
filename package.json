@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "TealBridge (青桥) - Open-Source QQ AI Companion & Multi-Protocol Agent Bridge Monorepo",
+  "description": "TealBridge (青桥) - Source-Available (PolyForm-Noncommercial-1.0.0) QQ AI Companion & Multi-Protocol Agent Bridge Monorepo",
   "repository": {
     "type": "git",
     "url": "https://github.com/TiAnTT74/TealBridge.git"

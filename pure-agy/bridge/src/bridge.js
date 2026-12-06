@@ -8580,11 +8580,19 @@ function gameBrain() {
     }
     if (!candidateReason && Number(tr.probability) > 0 && Math.random() < scheduledWakeProbability()) candidateReason = 'probability';
     if (!candidateReason) return null;
+    const DIRECT_WAKE_REASONS = new Set(['atMention', 'nameMention', 'photoOfMe', 'singRequest', 'singPraise', 'private']);
+    const isDirectWake = DIRECT_WAKE_REASONS.has(candidateReason)
+      || String(candidateReason).startsWith('speaker:')
+      || Boolean(quoteTargetIsSelf);
+    if (botPermissions && key.startsWith('group:') && !isDirectWake) {
+      const gid = key.slice('group:'.length);
+      const autoPerm = botPermissions.checkAction({ action: 'autonomousSpeak', groupId: gid, role: 'member' });
+      if (!autoPerm.allowed) {
+        log(`[bot-permissions] 拦截群内自主插话 ${key} (${candidateReason}): ${autoPerm.reason || '权限策略已禁止'}`);
+        return null;
+      }
+    }
     if (silenceJudge) {
-      const DIRECT_WAKE_REASONS = new Set(['atMention', 'nameMention', 'photoOfMe', 'singRequest', 'singPraise', 'private']);
-      const isDirectWake = DIRECT_WAKE_REASONS.has(candidateReason)
-        || String(candidateReason).startsWith('speaker:')
-        || Boolean(quoteTargetIsSelf);
       const judgeRes = silenceJudge.evaluate({
         key,
         reason: candidateReason,
@@ -9829,6 +9837,7 @@ function gameBrain() {
     if (socialV2.paused || currentMode !== 'reserved2') return;
     if (!isSessionAllowedInCurrentMode(key)) return;
     if (!isProactiveEligibleKeyV2(key)) return;
+    if (key.startsWith('group:') && botPermissions && !botPermissions.checkAction({ action: 'autonomousSpeak', groupId: key.slice('group:'.length), role: 'member' }).allowed) return;
     const st = getSocialV2State(key);
     if (st.proactiveTimer) return;
     const p = cfg.socialV2?.proactive ?? {};
@@ -10168,7 +10177,22 @@ function gameBrain() {
   const bot = new OneBotClient({
     ...onebotCfg,
     requestTimeoutMs: 30_000,
-    reconnect: true
+    reconnect: true,
+    actionGuard: ({ action, params, options }) => {
+      if (!botPermissions) return;
+      const cleanAction = String(action || '').replace(/^\/+/, '');
+      if (cleanAction === 'delete_msg') {
+        const groupId = String(options?.groupId ?? params?.group_id ?? '').replace(/\D/g, '');
+        const perm = botPermissions.checkAction({ action: 'deleteMsg', groupId, role: options?.role || 'member' });
+        if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止撤回消息 (deleteMsg)');
+      } else if (cleanAction === 'send_group_forward_msg' || cleanAction === 'send_private_forward_msg' || cleanAction === 'send_forward_msg') {
+        const groupId = String(options?.groupId ?? params?.group_id ?? '').replace(/\D/g, '');
+        const uid = params?.user_id;
+        const role = options?.role || ((uid && cfg.ownerQQ && String(uid) === String(cfg.ownerQQ) && cleanAction === 'send_private_forward_msg') ? 'owner' : 'member');
+        const perm = botPermissions.checkAction({ action: 'sendForward', groupId, role });
+        if (!perm.allowed) throw new Error(perm.reason || '权限策略已禁止合并转发 (sendForward)');
+      }
+    }
   });
 
   async function runExternalChannelTurn(payload, { injectShared = true } = {}) {

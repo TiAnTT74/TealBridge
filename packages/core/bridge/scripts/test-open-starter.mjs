@@ -1492,3 +1492,43 @@ test('E2E regressions: rotation-memory typo fixed, setup-dsh --bridge-root, and 
     }
   }
 });
+
+test('botPermissions runtime actionGuard blocks delete_msg/sendForward and autonomousSpeak when denied', async () => {
+  const dir = makeTempDir('hakimi-perm-guard-');
+  try {
+    const bp = createBotPermissionsManager({ stateDir: dir });
+    bp.setConfig({
+      global: { deleteMsg: false, sendForward: false, autonomousSpeak: false },
+      groups: { '999001': { deleteMsg: true, sendForward: true, autonomousSpeak: true } },
+    });
+
+    const client = new OneBotClient({
+      mode: 'ws',
+      wsUrl: 'ws://127.0.0.1:3001',
+      reconnect: false,
+      actionGuard: ({ action, params, options }) => {
+        if (action === 'delete_msg') {
+          const perm = bp.checkAction({ action: 'deleteMsg', groupId: String(options?.groupId || ''), role: 'member' });
+          if (!perm.allowed) throw new Error(perm.reason || 'deleteMsg denied');
+        }
+        if (action === 'send_group_forward_msg' || action === 'send_private_forward_msg') {
+          const perm = bp.checkAction({ action: 'sendForward', groupId: String(params?.group_id || options?.groupId || ''), role: 'member' });
+          if (!perm.allowed) throw new Error(perm.reason || 'sendForward denied');
+        }
+      },
+    });
+    client.request = async (action) => ({ status: 'ok', retcode: 0, data: { action } });
+
+    await assert.rejects(() => client.deleteMsg(12345), /已关闭|禁止|denied/i);
+    await assert.rejects(() => client.call('send_group_forward_msg', { group_id: 100, messages: [] }), /已关闭|禁止|denied/i);
+    const okDel = await client.deleteMsg(12345, { groupId: '999001' });
+    assert.equal(okDel.action, 'delete_msg');
+    const okFwd = await client.call('send_group_forward_msg', { group_id: 999001, messages: [] });
+    assert.equal(okFwd.action, 'send_group_forward_msg');
+
+    assert.equal(bp.checkAction({ action: 'autonomousSpeak', groupId: '100', role: 'member' }).allowed, false);
+    assert.equal(bp.checkAction({ action: 'autonomousSpeak', groupId: '999001', role: 'member' }).allowed, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

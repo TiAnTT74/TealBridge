@@ -2,14 +2,14 @@
   "name": "tealbridge-qq",
   "displayName": "TealBridge",
   "version": "1.0.0",
-  "description": "TealBridge（青桥）开源多协议 QQ AI 桥接插件：支持 OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI / 通用 Webhook，内置 Antigravity 懒人模式、侧边栏控制台、三步接入向导、大群防风控与本地轻记忆。",
+  "description": "TealBridge（青桥）非商业多协议 QQ AI 桥接插件：支持 OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI / 通用 Webhook，内置 Antigravity 懒人模式、侧边栏控制台、三步接入向导、大群防风控与本地轻记忆。",
   "logo": "assets/logo.png",
   "homepage": "https://github.com/TiAnTT74/TealBridge",
   "repository": {
     "type": "git",
     "url": "https://github.com/TiAnTT74/TealBridge"
   },
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "suggestedPrompts": [
     "帮我检查 TealBridge 当前的体检状态与 OneBot 连接",
     "打开 TealBridge 青桥控制台接入向导",

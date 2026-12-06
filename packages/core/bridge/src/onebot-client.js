@@ -719,6 +719,7 @@ export class OneBotClient extends EventEmitter {
     this.requestTimeoutMs = Number(options.requestTimeoutMs) > 0 ? Number(options.requestTimeoutMs) : 30_000;
     this.reconnect = options.reconnect !== false;
     this.lastError = null;
+    this._actionGuard = typeof options.actionGuard === 'function' ? options.actionGuard : null;
 
     this._echoSeq = 0;
     this._pending = new Map();
@@ -1195,7 +1196,14 @@ export class OneBotClient extends EventEmitter {
     throw new Error(`OneBot 尚未连接（${modeHint}），无法调用 ${action}`);
   }
 
+  setActionGuard(fn) {
+    this._actionGuard = typeof fn === 'function' ? fn : null;
+  }
+
   async call(action, params = {}, options = {}) {
+    if (typeof this._actionGuard === 'function') {
+      await this._actionGuard({ action, params, options });
+    }
     const response = await this.request(action, params, options);
     const ok = response?.status === 'ok' || response?.status === 'async' || response?.retcode === 0 || response?.retcode === 1;
     if (!ok || (typeof response?.retcode === 'number' && response.retcode !== 0 && response.retcode !== 1)) {

@@ -1,6 +1,15 @@
 # TealBridge（青桥）安全基线与威胁模型
 
-本文件说明 TealBridge 开源版 QQ AI 桥接底座的安全边界、默认防御开关以及发布前自检要求。
+本文件说明 TealBridge 公开发布版（非商业源码可用，PolyForm-Noncommercial-1.0.0）QQ AI 桥接底座的安全边界、默认防御开关、漏洞披露方式以及发布前自检要求。
+
+## 支持版本与漏洞反馈
+
+| 版本 | 状态 | 说明 |
+| :--- | :--- | :--- |
+| `V1.0` (`main` 分支) | ✅ 活跃维护 | 接收全部安全补丁与回归校验 |
+| `V0.3 ~ V0.7` 历史包 | ❌ 已停止维护 | 请按 `docs/guides/MIGRATION_FROM_LEGACY.md` 迁至 `V1.0` |
+
+- **漏洞反馈渠道**：发现安全漏洞请勿直接发公开 Issue 暴露利用细节；请优先通过 GitHub **Private Vulnerability Reporting**（仓库页面 `Security -> Advisories -> Report a vulnerability`）提交，或联系维护者 `@TiAnTT74`。收到报告后将在 72 小时内确认并评估修复。
 
 ---
 
@@ -10,9 +19,9 @@
 | :--- | :--- | :--- |
 | **大群刷屏 `@` 导致上游风控与额度耗尽** | 群友多人密集 `@` 机器人，造成个人 Google / AI 账号出现多用户共享高频自动化请求特征，引发 `429` 或异常流量封号风控 | `src/traffic-guard.js` 默认启用单人冷却/10分钟上限、单群唤醒冷却+合并+5分钟上限、全局排队错峰抖动与 `429/403/unusual traffic` 指数退避熔断（仅 `ownerQQ` 免疫）；控制台与 `allowAllWhenEmpty: false` 双重门禁 |
 | **陌生群 / 陌生私聊骚扰与注入** | 任意群友 `@` 机器人诱导越权执行系统命令或套取主人信息 | `allowAllWhenEmpty: false` 默认全拒（OneBot / Satori / QQ Official / Generic 统一走白名单与 `deny.members`）；跨端共享记忆 `src/shared-memory.js` 按 `owner` vs `public` 在服务端物理隔离 |
-| **提示词注入诱导越权调用工具** | 诱导模型调用 Shell、读写文件或跨群发消息 | `pure-agy` 由 `pre-tool-guard.mjs` 做 Fail-Closed 工具拦截（精确 37 个 QQ 工具枚举 + 严格 MCP Server 正则 + `realpathSync` 反逃逸 + 全路径参数字段校验）；`pure-dsh` 由 `qq-tool-restrict.mjs` 拦截非白名单工具；`openai-compat.js` 将系统 `key`/`token` 放在参数展开末尾防模型覆写 |
+| **提示词注入诱导越权调用工具** | 诱导模型调用 Shell、读写文件或跨群发消息 | 属于**应用层工具与路径边界拦截（非 OS 容器沙箱）**：`pure-agy` 由 `pre-tool-guard.mjs` 做 Fail-Closed 工具拦截（精确 37 个 QQ 工具枚举 + 严格 MCP Server 正则 + `realpathSync` 反逃逸 + 全路径参数字段校验）；`pure-dsh` 由 `qq-tool-restrict.mjs` 拦截非白名单工具；`openai-compat.js` 将系统 `key`/`token` 放在参数展开末尾防模型覆写 |
 | **输出隐写与凭据外泄** | 模型回复被诱导拼接本机路径、Cookie/Token、全角/零宽/Base64 变形串 | `src/sensitive.js` 进行 NFKC + 零宽剥离 + 紧缩扫描 + 严格 Base64 往返解码；`redactKnownTokensOnly()` 支持精确与 12 字符片段脱敏 |
-| **WebSocket / 客户端 CSRF 与代理越权** | 恶意网页跨站劫持 `ws-reverse` 或桌面端 `3199` 代理路由 | `onebot-client.js` 与 `generic-adapter.js` 拦截带浏览器 `Origin` 的跨站 WS 升级（403）且禁止无口令非回环/反代转发接入；`client-http-guard.mjs` 强制缺失 `Host` 直接拒绝、写操作需同源 + 随机 `CLIENT_TOKEN`（`logs/.client-token`）、代理入口先截断路径再拦截 `%2e/%2f/%5c/%25/..` |
+| **WebSocket / 客户端 CSRF 与代理越权** | 恶意网页跨站劫持 `ws-reverse` 或桌面端 `3199` 代理路由 | `onebot-client.js` 拦截带浏览器 `Origin` 的跨站 WS 升级（403）且禁止无口令非回环/反代转发接入；`generic-adapter.js` 拦截带浏览器 `Origin` 的跨站 WS 升级（403）且无 >=16 位 Bearer Token 一律 503/401 拒收；`client-http-guard.mjs` 强制缺失 `Host` 直接拒绝、写操作需同源 + 随机 `CLIENT_TOKEN`（`logs/.client-token`）、代理入口先截断路径再拦截 `%2e/%2f/%5c/%25/..` |
 | **内网探测与供应链劫持 (SSRF / Updater)** | 诱导下载器或自更新器访问 `127.0.0.1`、元数据 IP、DNS Rebinding 或非受信任域名 | `safe-fetch.js` 与 `self-updater.js` 强制 HTTPS、默认仅信任 GitHub 官方域名（自定义域名须显式加入 `updater.allowedHosts` + 提供 `expectedSha256`）、`redirect: 'manual'` 逐跳核验、`dns.lookup` 校验解析后真实 IP 防 DNS 重绑定、流式字节上限与失败自动清残余+快照回滚 |
 | **Windows / POSIX 私有数据目录未收口** | `config.json`、`console-token` 被同机其他用户读取 | 先 `acquireLock()` 后执行 `hardenStateDirAcl()`（Windows 通过三步安全 `icacls` 收紧目录及敏感文件并保留写入口令检查；POSIX 递归 `0700`/`0600`） |
 | **第三方表情云仓隐私与版权误同步** | 初装即自动从非官方外部仓库下载梗图 | `socialV2.sticker.cloudSyncEnabled` 默认锁定 `false`，且 `/api/stickers/sync*` 默认拒绝，除非主动开启或显式传 `confirm: true` |
