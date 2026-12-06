@@ -1316,6 +1316,36 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
     assert.equal(chk.hasUpdate, true);
     assert.equal(chk.remote.shortSha, '0123456');
     assert.equal(chk.remote.commitMessage, 'fix(updater): fallback atom & client restart');
+
+    // Client webview2-profile, DLLs, settings.json and .client-pid must be skipped on backup/update AND preserved on rollback
+    const clientDir = path.join(rootDir, 'client');
+    const stgClientDir = path.join(rootDir, 'stg-client');
+    fs.mkdirSync(path.join(clientDir, 'webview2-profile', 'EBWebView', 'Default', 'Network'), { recursive: true });
+    fs.writeFileSync(path.join(clientDir, 'webview2-profile', 'EBWebView', 'Default', 'Network', 'Cookies'), 'locked-cookie');
+    fs.writeFileSync(path.join(clientDir, 'WebView2Loader.dll'), 'native-dll');
+    fs.writeFileSync(path.join(clientDir, 'settings.json'), '{"autoStart":true}');
+    fs.writeFileSync(path.join(clientDir, 'ui.html'), '<h1>orig-client</h1>');
+    fs.mkdirSync(stgClientDir, { recursive: true });
+    fs.mkdirSync(path.join(rootDir, 'stg2', 'bridge', 'src'), { recursive: true });
+    fs.mkdirSync(path.join(rootDir, 'stg2', 'bridge', 'public'), { recursive: true });
+    fs.mkdirSync(path.join(rootDir, 'stg2', 'client'), { recursive: true });
+    fs.writeFileSync(path.join(rootDir, 'stg2', 'bridge', 'package.json'), JSON.stringify({ name: 'test-rb', version: '2.0.1' }));
+    fs.writeFileSync(path.join(rootDir, 'stg2', 'bridge', 'src', 'bridge.js'), '// v2\n');
+    fs.writeFileSync(path.join(rootDir, 'stg2', 'bridge', 'public', 'console.html'), '<h1>v2</h1>');
+    fs.writeFileSync(path.join(rootDir, 'stg2', 'client', 'ui.html'), '<h1>new-client</h1>');
+    await assert.rejects(
+      () => performOnlineUpdate({
+        codeRoot,
+        sourceTarballDir: path.join(rootDir, 'stg2'),
+        skipNpmInstall: true,
+        verifyInstalled: async () => { throw new Error('模拟 client 更新后回滚'); },
+      }),
+      /已自动回滚/,
+    );
+    assert.equal(fs.readFileSync(path.join(clientDir, 'ui.html'), 'utf8'), '<h1>orig-client</h1>');
+    assert.equal(fs.readFileSync(path.join(clientDir, 'webview2-profile', 'EBWebView', 'Default', 'Network', 'Cookies'), 'utf8'), 'locked-cookie');
+    assert.equal(fs.readFileSync(path.join(clientDir, 'WebView2Loader.dll'), 'utf8'), 'native-dll');
+    assert.equal(fs.readFileSync(path.join(clientDir, 'settings.json'), 'utf8'), '{"autoStart":true}');
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }

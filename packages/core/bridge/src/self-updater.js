@@ -717,8 +717,9 @@ function copyTreeCountSync(src, dst, opts = {}) {
   return count;
 }
 
-function pruneNewEntriesInTarget(bakDir, curDir) {
+function pruneNewEntriesInTarget(bakDir, curDir, filter = null) {
   if (!fs.existsSync(curDir)) return;
+  if (typeof filter === 'function' && !filter(curDir)) return;
   const curStat = fs.lstatSync(curDir);
   if (!curStat.isDirectory()) {
     if (!fs.existsSync(bakDir)) fs.rmSync(curDir, { recursive: true, force: true });
@@ -730,11 +731,12 @@ function pruneNewEntriesInTarget(bakDir, curDir) {
   }
   for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
     const cPath = path.join(curDir, entry.name);
+    if (typeof filter === 'function' && !filter(cPath)) continue;
     const bPath = path.join(bakDir, entry.name);
     if (!fs.existsSync(bPath)) {
       fs.rmSync(cPath, { recursive: true, force: true });
     } else if (entry.isDirectory()) {
-      pruneNewEntriesInTarget(bPath, cPath);
+      pruneNewEntriesInTarget(bPath, cPath, filter);
     }
   }
 }
@@ -767,6 +769,8 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     || normPath.endsWith('/data') || normPath.includes('/data/')
     || normPath.endsWith('/logs') || normPath.includes('/logs/')
     || baseName === '.client-token'
+    || baseName === '.client-pid'
+    || baseName === 'webview2loader.dll'
   );
   const filterBridge = (p) => {
     const norm = p.replace(/\\/g, '/').toLowerCase();
@@ -776,8 +780,8 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     const norm = p.replace(/\\/g, '/').toLowerCase();
     const base = path.basename(norm);
     if (isSensitiveOrRuntimePath(norm, base)) return false;
-    if (norm.includes('/browser-profile') || norm.includes('/client-profile')) return false;
-    if (norm.endsWith('.log') || norm.endsWith('.exe') || base === 'settings.json') return false;
+    if (norm.includes('/browser-profile') || norm.includes('/client-profile') || norm.includes('/webview2-profile')) return false;
+    if (norm.endsWith('.log') || norm.endsWith('.exe') || norm.endsWith('.dll') || base === 'settings.json') return false;
     return true;
   };
 
@@ -838,7 +842,7 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
       if (existedBefore) {
         copyTreeSafeSync(item.dstPath, bakDst, { filter: item.filter });
       }
-      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore });
+      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore, filter: item.filter });
     }
 
     let updatedFiles = 0;
@@ -906,7 +910,7 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
         if (!rec.existedBefore) {
           if (fs.existsSync(rec.targetPath)) fs.rmSync(rec.targetPath, { recursive: true, force: true });
         } else {
-          pruneNewEntriesInTarget(rec.bakDst, rec.targetPath);
+          pruneNewEntriesInTarget(rec.bakDst, rec.targetPath, rec.filter);
           if (fs.existsSync(rec.bakDst)) copyTreeSafeSync(rec.bakDst, rec.targetPath);
         }
       } catch (rbErr) {
