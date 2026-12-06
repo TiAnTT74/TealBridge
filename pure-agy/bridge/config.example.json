@@ -1,0 +1,342 @@
+{
+  "onebot": {
+    "preset": "lagrange",
+    "mode": "ws-reverse",
+    "wsUrl": "ws://127.0.0.1:3001",
+    "httpUrl": "",
+    "reversePath": "/onebot/v11/ws",
+    "accessToken": "",
+    "httpAccessToken": "",
+    "tokenInQuery": false,
+    "followDiscoveredEndpoint": true,
+    "silenceWarnMs": 600000
+  },
+  "openaiCompat": {
+    "enabled": false,
+    "baseUrl": "https://api.deepseek.com/v1",
+    "apiKey": "",
+    "model": "deepseek-chat",
+    "privateEnabled": true,
+    "groupEnabled": true,
+    "maxHistoryMessages": 24
+  },
+  "antigravityCli": {
+    "enabled": true,
+    "lazyModeEnabled": false,
+    "cliPath": "",
+    "workspaceDir": "../agy-workspace",
+    "model": "gemini-4-hydrogen-low",
+    "effort": "low",
+    "roleCard": "哈基米-默认模板",
+    "proxyUrl": "",
+    "privateEnabled": true,
+    "groupEnabled": true,
+    "fallbackToDsh": false,
+    "persistentEnabled": true,
+    "persistentMaxSlots": 3,
+    "persistentIdleMinutes": 60,
+    "persistentDaytimeEnabled": true,
+    "persistentDaytimeStartHour": 8,
+    "persistentDaytimeEndHour": 23,
+    "persistentDaytimeIdleMinutes": 240,
+    "pcControlEnabled": false,
+    "ownerOnlyPcControl": true,
+    "timeoutMs": 900000,
+    "cooldownAfterErrorMs": 120000,
+    "dailyRotateHour": 6,
+    "softRotateTurns": 70,
+    "softRotateIdleMinutes": 8,
+    "privateSoftRotateTurns": 100,
+    "privateSoftRotateIdleMinutes": 45,
+    "hardRotateTurns": 120,
+    "hardRotateInputTokens": 120000,
+    "hardRotateImages": 0,
+    "resetBroadcastEnabled": true,
+    "resetBroadcastGroupId": "",
+    "resetBroadcastIntervalMinutes": 20
+  },
+  "ownerQQ": null,
+  "ownerAliases": [],
+  "allow": {
+    "private": [],
+    "groups": []
+  },
+  "deny": {
+    "private": [],
+    "groups": [],
+    "members": []
+  },
+  "allowAllWhenEmpty": false,
+  "consolePort": 3100,
+  "consoleToken": "",
+  "role": {
+    "maxInjectChars": 6000
+  },
+  "sendDelayMs": 300,
+  "security": {
+    "interceptNotify": true,
+    "autoBlock": true,
+    "autoBlockNotifyOwner": true
+  },
+  "trafficGuard": {
+    "enabled": true,
+    "groupAntiFlood": true,
+    "applyToAtMentions": true,
+    "perUserCooldownMs": 20000,
+    "perUserMaxWakes10Min": 6,
+    "perGroupWakeCooldownMs": 12000,
+    "perGroupMaxWakes5Min": 10,
+    "maxConcurrentLlmTurns": 1,
+    "minGlobalGapMs": 2500,
+    "globalJitterMaxMs": 1200,
+    "maxQueuedGlobalTurns": 8,
+    "baseCircuitCooldownMs": 120000,
+    "maxCircuitCooldownMs": 900000
+  },
+  "botPeers": {
+    "enabled": true,
+    "botUins": [],
+    "turnRange": [1, 5],
+    "cooldownMs": 900000,
+    "resetOnHuman": true
+  },
+  "mind": {
+    "enabled": true,
+    "vectorEnabled": false,
+    "ollamaHost": "http://127.0.0.1:11434",
+    "embedModel": "bge-m3"
+  },
+  "tts": {
+    "enabled": false,
+    "engine": "off"
+  },
+  "localDraw": {
+    "enabled": false
+  },
+  "jimeng": {
+    "enabled": false
+  },
+  "flow": {
+    "enabled": false
+  },
+  "games": {
+    "pokemon": {
+      "enabled": false
+    }
+  },
+  "socialV2": {
+    "enabled": true,
+    "silenceJudge": {
+      "mode": "shadow",
+      "threshold": 0.45
+    },
+    "autoReplyCheckMs": 60000,
+    "agentPreset": "qq-chat-v2",
+    "provideRecommendations": true,
+    "slimContinuation": true,
+    "tools": {
+      "getUnread": true,
+      "getRecent": true,
+      "sendMessage": true,
+      "waitMessages": true,
+      "getMessageDetail": true,
+      "getActiveMembers": true,
+      "setWakeConfig": true,
+      "markRead": true,
+      "memory": true,
+      "searchMeme": true,
+      "getImages": true,
+      "getForwardMsg": true,
+      "sendPoke": true,
+      "emojiLike": true,
+      "blockMember": true,
+      "listStickers": true,
+      "getStickerImage": true,
+      "sendSticker": true,
+      "setStickerRemark": false,
+      "stickerNote": true,
+      "collectSticker": true,
+      "getSelfImage": true,
+      "sendVoice": false,
+      "sendSpeech": false,
+      "drawImage": false,
+      "singSong": false
+    },
+    "wake": {
+      "defaultMode": "diving",
+      "preSleepWaitEnabled": true,
+      "preSleepWaitMs": 45000,
+      "recommendedDefaultInfinite": true,
+      "sleepMinMs": 60000,
+      "sleepMaxMs": 0,
+      "recommendedSleepMinMs": 300000,
+      "recommendedSleepMaxMs": 7200000,
+      "recommendedProbability": 0.05,
+      "recommendedKeywords": [
+        "哈基米"
+      ],
+      "recommendedAtMention": true,
+      "recommendedNameMention": false,
+      "recommendedQuestion": false,
+      "recommendedPoke": false,
+      "recommendedHint": "私聊回完直接 qq_mark_read 收尾释放进程，不用干等；群聊决定潜水前可调用 qq_wait_for_messages(timeoutMs=45000) 观察 45 秒后收尾，期间无新消息或判断无需参与即可设置下一次唤醒。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@ 唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。",
+      "batchWindowMs": 3500,
+      "batchExtendMs": 1500,
+      "maxBatchWindowMs": 7500,
+      "maxWakePerMinute": 1,
+      "maxWakePerHour": 15,
+      "noActionLimit": 3,
+      "maxWakeConfigReminders": 2
+    },
+    "send": {
+      "preSendCheckEnabled": true,
+      "preSendMaxInterceptsPerTurn": 1,
+      "autoQuoteOnInterleave": true,
+      "burstEnabled": true,
+      "burstMaxMessages": 4,
+      "burstIntervalMinMs": 1000,
+      "burstIntervalMaxMs": 3000,
+      "longGapProbability": 0.2,
+      "longGapMinMs": 5000,
+      "longGapMaxMs": 10000,
+      "maxSendPerMinute": 12,
+      "maxSendPerHour": 150,
+      "maxMessageChars": 500,
+      "maxGapMs": 10000,
+      "gapBaseMs": 800,
+      "gapPerCharMs": 20,
+      "recommendedHint": "单条消息不要用空格断句，中文短句用逗号/顿号或直接连写；分条时每条都要读起来完整，不要把同一句话拆到两条里；普通闲聊建议一次 1~3 条，条间 1~3 秒；讲故事/回忆可以 5~10 秒间隔；不要连续刷屏。"
+    },
+    "wait": {
+      "defaultMs": 30000,
+      "minMs": 5000,
+      "maxMs": 600000,
+      "defaultQuietMs": 8000,
+      "minQuietAfterNewMs": 2000
+    },
+    "sticker": {
+      "enabled": true,
+      "cloudSyncEnabled": false,
+      "retagModel": "",
+      "syncTtlMs": 60000,
+      "maxListCount": 100,
+      "includeInPrompt": true,
+      "promptMaxStickers": 24,
+      "maxDimension": 280,
+      "collect": {
+        "enabled": true,
+        "autoCollect": true,
+        "onlyExplicitSticker": true,
+        "autoCollectStickerProb": 0.18,
+        "autoCollectMemeProb": 0,
+        "autoCollectImageProb": 0,
+        "minIntervalMs": 180000,
+        "maxPerMinute": 1,
+        "maxPerHour": 6,
+        "maxRemarkChars": 20
+      },
+      "autoTagGemini": true,
+      "autoMatchEmotion": true
+    },
+    "voice": {
+      "enabled": false
+    },
+    "proactive": {
+      "enabled": true,
+      "checkIntervalMinMs": 1800000,
+      "checkIntervalMaxMs": 3600000,
+      "idleThresholdMs": 1800000,
+      "probability": 0.4,
+      "curfewStartHour": 0,
+      "curfewEndHour": 8,
+      "windDownHour": 23,
+      "privateProbability": 0.4
+    },
+    "context": {
+      "recentLimit": 50,
+      "unreadLimit": 20,
+      "contextWindow": 30,
+      "inlineWakeMessages": true,
+      "wakeMessageLimit": 30,
+      "wakeRecentLimit": 20,
+      "wakeMaxChars": 16000
+    },
+    "initialPromptMaxChars": 2000,
+    "media": {
+      "maxBytes": 26214400,
+      "maxPixels": 64000000,
+      "maxCount": 5
+    },
+    "privateBatchEnabled": true,
+    "privateBatchWindowMs": 2500
+  },
+  "sessionRotation": {
+    "enabled": true,
+    "thresholdInputTokens": 150000,
+    "groupThresholdInputTokens": 150000,
+    "privateThresholdInputTokens": 200000,
+    "dailyCheckHour": 6,
+    "dailyMinInputTokens": 60000,
+    "rotateLearnerSession": true,
+    "learnerThresholdInputTokens": 60000,
+    "idleRotate": {
+      "enabled": true,
+      "idleMinutes": 22,
+      "minContextTokens": 120000,
+      "privateEnabled": false,
+      "privateIdleMinutes": 30,
+      "privateIdleMinContextTokens": 150000,
+      "idleMinutesGame": 60,
+      "gameMinContextTokens": 80000
+    }
+  },
+  "genericChannel": {
+    "enabled": false,
+    "token": "",
+    "wsPath": "/generic/v1/ws",
+    "allowChannels": [],
+    "allowAllChannels": false,
+    "maxRequestsPerMinute": 20,
+    "injectSharedMemoryPublic": true,
+    "replyTimeoutMs": 120000
+  },
+  "channels": {
+    "activeProtocol": "onebot-v11",
+    "satori": {
+      "enabled": false,
+      "apiBase": "http://127.0.0.1:5500",
+      "token": "",
+      "webhookSecret": "",
+      "platform": "qq",
+      "selfId": ""
+    },
+    "qqOfficial": {
+      "enabled": false,
+      "appId": "",
+      "clientSecret": "",
+      "sandbox": false
+    }
+  },
+  "sharedMemory": {
+    "enabled": true,
+    "injectOwnerPrivate": true,
+    "injectGroupPublic": true,
+    "allowCatWritePublic": true,
+    "maxEntries": 120,
+    "promptInjectMax": 12
+  },
+  "memoryAdapter": {
+    "enabled": false,
+    "mode": "builtin",
+    "endpoint": "http://127.0.0.1:8710",
+    "apiKey": "",
+    "timeoutMs": 2500,
+    "fallbackToBuiltin": true
+  },
+  "updater": {
+    "repo": "",
+    "branch": "main",
+    "manifestUrl": "",
+    "mirrorArchiveUrl": ""
+  }
+}

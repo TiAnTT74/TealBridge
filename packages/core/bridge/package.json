@@ -1,0 +1,15 @@
+{
+  "name": "@tealbridge/core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TealBridge (青桥) shared bridge, protocol adapters, security guards, memory, and client utilities",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "js-yaml": "^4.3.2",
+    "zod": "^4.4.3"
+  }
+}

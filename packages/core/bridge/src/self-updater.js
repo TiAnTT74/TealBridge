@@ -1,0 +1,1151 @@
+/**
+ * 无损热更新与本地压缩包升级引擎 (src/self-updater.js)
+ *
+ * 设计特性：
+ * 1. 纯 Node.js 原生 UTF-8 `.tar.gz` 与 `.zip` 解包器（带解压体积上限防解压炸弹）；
+ * 2. 严格的「代码/数据」物理隔离：仅更新 CODE_ROOT / packages/core / client / 工作区模板，
+ *    绝不覆盖 DATA_DIR 中的 config.json、state/、记忆库与用户已编辑的人设文件；
+ * 3. 安全下载校验：强制 HTTPS、默认禁止内网/回环跳转、`redirect: 'manual'` 逐跳复检、可选 SHA-256 校验；
+ * 4. 原子备份回滚：覆盖前备份旧版本到临时目录，校验完整性或安装依赖失败时自动整目录回滚。
+ */
+
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { CODE_ROOT as RUNTIME_CODE_ROOT } from './runtime-paths.js';
+
+const FALLBACK_CORE_BRIDGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const INSTALL_META_FILE = '.install-meta.json';
+export const DEFAULT_BRANCH = 'main';
+export const MAX_ARCHIVE_BYTES = 80 * 1024 * 1024;
+export const MAX_UNCOMPRESSED_BYTES = 180 * 1024 * 1024;
+export const MAX_SINGLE_FILE_BYTES = 32 * 1024 * 1024;
+
+const DEFAULT_ALLOWED_HOSTS = new Set([
+  'api.github.com',
+  'github.com',
+  'codeload.github.com',
+  'objects.githubusercontent.com',
+  'objects-origin.githubusercontent.com',
+  'raw.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+]);
+
+const ITEMS_TO_SYNC = [
+  'package.json',
+  'package-lock.json',
+  'config.example.json',
+  'LICENSE',
+  'README.md',
+  'AGENTS.md',
+  'plugin.json',
+  'public',
+  'scripts',
+  'src',
+  'dsh',
+  'plugins',
+  'sidecars',
+];
+
+const REQUIRED_VERIFY_FILES = [
+  ['package.json'],
+  ['src', 'bridge.js'],
+  ['public', 'console.html'],
+];
+
+function isPrivateOrLoopbackHost(hostname) {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (net.isIP(h)) {
+    if (h === '::1' || h === '::' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
+    const parts = h.replace(/^::ffff:/, '').split('.').map(Number);
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+      const [a, b] = parts;
+      if (a === 10 || a === 127 || a === 0) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+    }
+  }
+  return false;
+}
+
+export function assertSafeUpdateUrl(rawUrl, { allowedHosts = [], allowInsecure = false } = {}) {
+  let u;
+  try {
+    u = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error(`更新地址格式无效: ${rawUrl}`);
+  }
+  if (u.username || u.password) {
+    throw new Error('更新地址禁止包含认证凭据 (userinfo)');
+  }
+  if (!allowInsecure && u.protocol !== 'https:') {
+    throw new Error(`出于供应链安全，更新地址必须使用 https:// 协议: ${u.protocol}`);
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+    throw new Error(`不支持的更新协议: ${u.protocol}`);
+  }
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const extraHosts = new Set((allowedHosts || []).map((x) => String(x || '').trim().toLowerCase().replace(/^\[|\]$/g, '')).filter(Boolean));
+  if (!allowInsecure && isPrivateOrLoopbackHost(host)) {
+    throw new Error(`拒绝访问内网或本机更新地址: ${host}`);
+  }
+  if (!DEFAULT_ALLOWED_HOSTS.has(host) && !extraHosts.has(host)) {
+    throw new Error(`更新域名不在受信任白名单内: ${host}（默认仅放行 GitHub 官方域名，自定义镜像需显式加入 updater.allowedHosts）`);
+  }
+  return u;
+}
+
+async function assertSafeResolvedHost(hostname, { allowInsecure = false } = {}) {
+  if (allowInsecure || net.isIP(hostname)) return;
+  const addrs = await dns.lookup(hostname, { all: true });
+  for (const rec of addrs) {
+    if (isPrivateOrLoopbackHost(rec.address)) {
+      throw new Error(`域名 ${hostname} 解析到受限内网地址 ${rec.address}，已拦截 (DNS rebinding 防护)`);
+    }
+  }
+}
+
+async function readResponseBytesWithLimit(res, maxBytes = MAX_ARCHIVE_BYTES) {
+  const lenHdr = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(lenHdr) && lenHdr > maxBytes) {
+    throw new Error(`更新包体积超出安全上限 (${Math.round(lenHdr / 1024 / 1024)}MB > ${Math.round(maxBytes / 1024 / 1024)}MB)`);
+  }
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) {
+      throw new Error(`更新包体积超出安全上限 (${Math.round(buf.length / 1024 / 1024)}MB)`);
+    }
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      total += chunk.length;
+      if (total > maxBytes) {
+        throw new Error(`更新包流式下载超出安全上限 (${Math.round(maxBytes / 1024 / 1024)}MB)`);
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { await reader.cancel(); } catch {}
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function safeFetchWithRedirects(rawUrl, {
+  fetchImpl = fetch,
+  headers = {},
+  timeoutMs = 30_000,
+  allowedHosts = [],
+  allowInsecure = false,
+  maxRedirects = 5,
+} = {}) {
+  let curUrl = rawUrl;
+  const explicitHosts = (allowedHosts || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const parsed = assertSafeUpdateUrl(curUrl, { allowedHosts: explicitHosts, allowInsecure });
+    if (fetchImpl === fetch) {
+      await assertSafeResolvedHost(parsed.hostname.replace(/^\[|\]$/g, ''), { allowInsecure });
+    }
+    const res = await fetchImpl(curUrl, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers?.get?.('location') || '';
+      if (!loc) throw new Error(`更新服务器返回 ${res.status} 重定向但缺少 Location 头`);
+      const nextUrl = new URL(loc, curUrl).href;
+      assertSafeUpdateUrl(nextUrl, { allowedHosts: explicitHosts, allowInsecure });
+      curUrl = nextUrl;
+      continue;
+    }
+    return res;
+  }
+  throw new Error(`更新下载重定向次数超过上限 (${maxRedirects})`);
+}
+
+export function formatDisplayVersion(ver = '1.0.0') {
+  const clean = String(ver || '1.0.0').trim().replace(/^v/i, '');
+  const parts = clean.split('.');
+  if (parts.length === 3 && parts[2] === '0') {
+    return `${parts[0]}.${parts[1]}`;
+  }
+  return clean || '1.0';
+}
+
+export function compareVersions(a = '0.0.0', b = '0.0.0') {
+  const pa = String(a || '0').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').trim().replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export function resolveRepoSlug(codeRoot = RUNTIME_CODE_ROOT, explicitRepo = '') {
+  const cleanExplicit = String(explicitRepo || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanExplicit)) return cleanExplicit;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'));
+    const rawUrl = typeof pkg?.repository === 'string' ? pkg.repository : String(pkg?.repository?.url || pkg?.homepage || '');
+    const m = rawUrl.match(/github\.com[/:]([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git|\/|$)/i);
+    if (m && m[1]) return m[1];
+  } catch {}
+  return '';
+}
+
+export function readGitHeadMeta(repoDir) {
+  const candidates = [repoDir, path.resolve(repoDir, '..'), path.resolve(repoDir, '..', '..'), path.resolve(repoDir, '..', '..', '..')];
+  for (const dir of candidates) {
+    try {
+      const gitDir = path.join(dir, '.git');
+      if (!fs.existsSync(gitDir) || !fs.statSync(gitDir).isDirectory()) continue;
+      const headRaw = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+      let sha = '';
+      if (headRaw.startsWith('ref:')) {
+        const refRel = headRaw.slice(4).trim();
+        const looseRef = path.join(gitDir, ...refRel.split('/'));
+        if (fs.existsSync(looseRef)) {
+          sha = fs.readFileSync(looseRef, 'utf8').trim();
+        } else if (fs.existsSync(path.join(gitDir, 'packed-refs'))) {
+          const packed = fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8');
+          for (const line of packed.split(/\r?\n/)) {
+            if (!line || line.startsWith('#') || line.startsWith('^')) continue;
+            const [hash, refName] = line.split(/\s+/);
+            if (refName === refRel && /^[0-9a-f]{40}$/i.test(hash)) { sha = hash; break; }
+          }
+        }
+      } else if (/^[0-9a-f]{40}$/i.test(headRaw)) {
+        sha = headRaw;
+      }
+      if (!sha) continue;
+      return {
+        commitSha: sha,
+        shortSha: sha.slice(0, 7),
+        commitDate: '',
+        commitMessage: '',
+        isGitRepo: true,
+      };
+    } catch {}
+  }
+  return null;
+}
+
+export function getLocalVersionInfo(codeRoot = RUNTIME_CODE_ROOT) {
+  let version = '1.0.0';
+  let repo = '';
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'));
+    if (pkg?.version) version = String(pkg.version);
+    repo = resolveRepoSlug(codeRoot);
+  } catch {}
+
+  let meta = null;
+  try {
+    const metaPath = path.join(codeRoot, INSTALL_META_FILE);
+    if (fs.existsSync(metaPath)) meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  } catch {}
+
+  const gitMeta = readGitHeadMeta(codeRoot);
+  if (gitMeta) {
+    return {
+      version,
+      displayVersion: formatDisplayVersion(version),
+      commitSha: gitMeta.commitSha,
+      shortSha: gitMeta.shortSha,
+      commitDate: gitMeta.commitDate,
+      commitMessage: gitMeta.commitMessage,
+      installedAt: meta?.installedAt || '',
+      repo: meta?.repo || repo,
+      isGitRepo: true,
+    };
+  }
+  if (meta) {
+    return {
+      version: meta.version || version,
+      displayVersion: formatDisplayVersion(meta.version || version),
+      commitSha: String(meta.commitSha || ''),
+      shortSha: String(meta.commitSha || '').slice(0, 7),
+      commitDate: String(meta.commitDate || ''),
+      commitMessage: String(meta.commitMessage || ''),
+      installedAt: String(meta.installedAt || ''),
+      repo: meta.repo || repo,
+      isGitRepo: false,
+    };
+  }
+  return {
+    version,
+    displayVersion: formatDisplayVersion(version),
+    commitSha: '',
+    shortSha: '',
+    commitDate: '',
+    commitMessage: '',
+    installedAt: '',
+    repo,
+    isGitRepo: false,
+  };
+}
+
+export function sameDependencies(oldPkgPath, newPkgPath) {
+  try {
+    const a = JSON.parse(fs.readFileSync(oldPkgPath, 'utf8'))?.dependencies || {};
+    const b = JSON.parse(fs.readFileSync(newPkgPath, 'utf8'))?.dependencies || {};
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+function assertSufficientDiskSpace(targetDir, minFreeMb = 150) {
+  if (typeof fs.statfsSync !== 'function') return;
+  try {
+    fs.mkdirSync(targetDir, { recursive: true });
+    const st = fs.statfsSync(targetDir);
+    const freeBytes = Number(st.bavail) * Number(st.bsize);
+    if (Number.isFinite(freeBytes) && freeBytes > 0 && freeBytes < minFreeMb * 1024 * 1024) {
+      throw new Error(`目标磁盘可用空间不足 ${minFreeMb}MB（当前仅剩 ${(freeBytes / 1024 / 1024).toFixed(1)}MB），已中止更新`);
+    }
+  } catch (err) {
+    if (err?.code === 'ENOSYS' || err?.code === 'ENOTSUP') return;
+    throw err;
+  }
+}
+
+export function copyTreeSafeSync(src, dst, { filter, preserveExisting = false } = {}) {
+  if (typeof filter === 'function' && !filter(src)) return;
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      const childSrc = path.join(src, entry.name);
+      if (typeof filter === 'function' && !filter(childSrc)) continue;
+      const childDst = path.join(dst, entry.name);
+      copyTreeSafeSync(childSrc, childDst, { filter, preserveExisting });
+    }
+    return;
+  }
+  if (st.isFile()) {
+    if (preserveExisting && fs.existsSync(dst)) return;
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+}
+
+function parsePaxHeaderRecords(buf) {
+  const out = {};
+  let pos = 0;
+  while (pos < buf.length) {
+    const sp = buf.indexOf(0x20, pos);
+    if (sp <= pos) break;
+    const lenStr = buf.subarray(pos, sp).toString('ascii').trim();
+    const recLen = parseInt(lenStr, 10);
+    if (!Number.isInteger(recLen) || recLen <= (sp - pos + 1) || pos + recLen > buf.length) break;
+    let recEnd = pos + recLen;
+    if (buf[recEnd - 1] === 0x0a) recEnd -= 1;
+    const kvStr = buf.subarray(sp + 1, recEnd).toString('utf8');
+    const eq = kvStr.indexOf('=');
+    if (eq > 0) out[kvStr.slice(0, eq)] = kvStr.slice(eq + 1);
+    pos += recLen;
+  }
+  return out;
+}
+
+function readTarString(block, start, length) {
+  const slice = block.subarray(start, start + length);
+  const nul = slice.indexOf(0);
+  return (nul >= 0 ? slice.subarray(0, nul) : slice).toString('utf8');
+}
+
+function readTarOctalOrBinarySize(block, start, length) {
+  const first = block[start];
+  if ((first & 0x80) !== 0) {
+    let val = 0n;
+    for (let i = start + 1; i < start + length; i += 1) {
+      val = (val << 8n) | BigInt(block[i]);
+    }
+    if (val > BigInt(MAX_SINGLE_FILE_BYTES)) {
+      throw new Error(`压缩包内单文件体积声明异常，超出安全上限 (${MAX_SINGLE_FILE_BYTES} bytes)`);
+    }
+    return Number(val);
+  }
+  const s = readTarString(block, start, length).trim();
+  if (!s) return 0;
+  const parsed = parseInt(s, 8);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function resolveSafeTargetPath(rootResolved, rawRelPath, stripComponents = 0) {
+  const normalized = String(rawRelPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normalized) return null;
+  const rawSegs = normalized.split('/').filter(Boolean);
+  if (rawSegs.length <= stripComponents) return null;
+  const relSegs = rawSegs.slice(stripComponents);
+  if (relSegs.some((seg) => seg === '.' || seg === '..' || /[\u0000-\u001f]/.test(seg))) {
+    throw new Error(`更新包内包含不安全路径段: ${normalized}`);
+  }
+  const targetPath = path.resolve(rootResolved, ...relSegs);
+  const relCheck = path.relative(rootResolved, targetPath);
+  if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+    throw new Error(`拒绝越界解包路径: ${normalized}`);
+  }
+  return targetPath;
+}
+
+export function extractTarGzBufferSync(gzBuf, destDir, { stripComponents = 1, maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES } = {}) {
+  const buf = Buffer.isBuffer(gzBuf) ? gzBuf : Buffer.from(gzBuf);
+  if (buf.length > MAX_ARCHIVE_BYTES) {
+    throw new Error(`更新压缩包体积过大（超过 ${(MAX_ARCHIVE_BYTES / 1024 / 1024).toFixed(0)}MB 上限）`);
+  }
+  const tarBuf = zlib.gunzipSync(buf, { maxOutputLength: maxUncompressedBytes });
+  const rootResolved = path.resolve(destDir);
+  fs.mkdirSync(rootResolved, { recursive: true });
+
+  let offset = 0;
+  let globalPax = {};
+  let nextPax = null;
+  let nextGnuLongPath = '';
+  let extractedFiles = 0;
+  let totalWritten = 0;
+
+  while (offset + 512 <= tarBuf.length) {
+    const header = tarBuf.subarray(offset, offset + 512);
+    offset += 512;
+
+    let allZero = true;
+    for (let i = 0; i < 512; i += 1) {
+      if (header[i] !== 0) { allZero = false; break; }
+    }
+    if (allZero) continue;
+
+    const typeByte = header[156];
+    const typeFlag = typeByte === 0 ? '0' : String.fromCharCode(typeByte);
+    let size = readTarOctalOrBinarySize(header, 124, 12);
+    if (nextPax && nextPax.size !== undefined) {
+      const paxSize = parseInt(String(nextPax.size).trim(), 10);
+      if (Number.isFinite(paxSize) && paxSize >= 0) size = paxSize;
+    }
+    if (size > MAX_SINGLE_FILE_BYTES) {
+      throw new Error(`更新包内单文件超过 ${MAX_SINGLE_FILE_BYTES} 字节安全上限`);
+    }
+
+    const dataStart = offset;
+    const dataEnd = Math.min(tarBuf.length, dataStart + size);
+    const body = tarBuf.subarray(dataStart, dataEnd);
+    offset += Math.ceil(size / 512) * 512;
+
+    if (typeFlag === 'g') { globalPax = { ...globalPax, ...parsePaxHeaderRecords(body) }; continue; }
+    if (typeFlag === 'x') { nextPax = parsePaxHeaderRecords(body); continue; }
+    if (typeFlag === 'L') {
+      const nul = body.indexOf(0);
+      nextGnuLongPath = (nul >= 0 ? body.subarray(0, nul) : body).toString('utf8');
+      continue;
+    }
+
+    const ustarName = readTarString(header, 0, 100);
+    const magic = readTarString(header, 257, 6);
+    const ustarPrefix = magic.startsWith('ustar') ? readTarString(header, 345, 155) : '';
+    const baseEntryPath = ustarPrefix ? `${ustarPrefix}/${ustarName}` : ustarName;
+    const rawPath = (nextPax && nextPax.path) || nextGnuLongPath || globalPax.path || baseEntryPath;
+    nextPax = null;
+    nextGnuLongPath = '';
+
+    const targetPath = resolveSafeTargetPath(rootResolved, rawPath, stripComponents);
+    if (!targetPath) continue;
+
+    if (typeFlag === '1' || typeFlag === '2') {
+      throw new Error(`更新包包含被禁止的链接条目 (${typeFlag}): ${rawPath}`);
+    }
+    if (typeFlag === '5') {
+      fs.mkdirSync(targetPath, { recursive: true });
+    } else if (typeFlag === '0' || typeFlag === '\0' || typeFlag === '7') {
+      totalWritten += body.length;
+      if (totalWritten > maxUncompressedBytes) {
+        throw new Error(`更新包解压总字节数超过 ${maxUncompressedBytes} 安全上限（疑似解压炸弹）`);
+      }
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, body);
+      extractedFiles += 1;
+    }
+  }
+  return { extractedFiles };
+}
+
+export function extractZipBufferSync(zipBuf, destDir, { stripComponents = 0, maxUncompressedBytes = MAX_UNCOMPRESSED_BYTES } = {}) {
+  const buf = Buffer.isBuffer(zipBuf) ? zipBuf : Buffer.from(zipBuf);
+  if (buf.length < 22) throw new Error('ZIP 文件过小或格式无效');
+  if (buf.length > MAX_ARCHIVE_BYTES) {
+    throw new Error(`ZIP 更新包体积过大（超过 ${(MAX_ARCHIVE_BYTES / 1024 / 1024).toFixed(0)}MB 上限）`);
+  }
+
+  let eocdOffset = -1;
+  const minScan = Math.max(0, buf.length - 65558);
+  for (let i = buf.length - 22; i >= minScan; i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error('未找到 ZIP 中央目录结束标记 (EOCD)');
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  let cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  const rootResolved = path.resolve(destDir);
+  fs.mkdirSync(rootResolved, { recursive: true });
+
+  let extractedFiles = 0;
+  let totalWritten = 0;
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (cdOffset + 46 > buf.length || buf.readUInt32LE(cdOffset) !== 0x02014b50) {
+      throw new Error(`ZIP 中央目录记录损坏 (entry ${i})`);
+    }
+    const method = buf.readUInt16LE(cdOffset + 10);
+    const compressedSize = buf.readUInt32LE(cdOffset + 20);
+    const declaredUncompressed = buf.readUInt32LE(cdOffset + 24);
+    const fileNameLen = buf.readUInt16LE(cdOffset + 28);
+    const extraLen = buf.readUInt16LE(cdOffset + 30);
+    const commentLen = buf.readUInt16LE(cdOffset + 32);
+    const localHeaderOffset = buf.readUInt32LE(cdOffset + 42);
+    const nameStr = buf.subarray(cdOffset + 46, cdOffset + 46 + fileNameLen).toString('utf8');
+    cdOffset += 46 + fileNameLen + extraLen + commentLen;
+
+    if (declaredUncompressed > MAX_SINGLE_FILE_BYTES) {
+      throw new Error(`ZIP 条目 ${nameStr} 超过单文件解压上限`);
+    }
+
+    const targetPath = resolveSafeTargetPath(rootResolved, nameStr, stripComponents);
+    if (!targetPath) continue;
+    if (nameStr.endsWith('/')) {
+      fs.mkdirSync(targetPath, { recursive: true });
+      continue;
+    }
+    if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error(`ZIP 本地文件头损坏: ${nameStr}`);
+    }
+    const lNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataEnd > buf.length) throw new Error(`ZIP 条目数据越界: ${nameStr}`);
+
+    const rawSlice = buf.subarray(dataStart, dataEnd);
+    let content;
+    if (method === 0) content = rawSlice;
+    else if (method === 8) content = zlib.inflateRawSync(rawSlice, { maxOutputLength: MAX_SINGLE_FILE_BYTES });
+    else throw new Error(`不支持的 ZIP 压缩方法 ${method}: ${nameStr}`);
+
+    totalWritten += content.length;
+    if (totalWritten > maxUncompressedBytes) {
+      throw new Error(`ZIP 解压总字节数超过 ${maxUncompressedBytes} 安全上限（疑似解压炸弹）`);
+    }
+
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, content);
+    extractedFiles += 1;
+  }
+  return { extractedFiles };
+}
+
+function locateExtractedBridgeRoot(stagingDir, dstDir = '') {
+  if (fs.existsSync(path.join(stagingDir, 'package.json')) && fs.existsSync(path.join(stagingDir, 'src', 'bridge.js'))) {
+    return stagingDir;
+  }
+  const resolvedDst = path.resolve(dstDir || RUNTIME_CODE_ROOT);
+  const preferredName = path.basename(path.dirname(resolvedDst)).toLowerCase();
+  const isDshEdition = preferredName.includes('dsh') || fs.existsSync(path.join(resolvedDst, 'scripts', 'setup-dsh.mjs'));
+  const preferredEdition = isDshEdition ? 'pure-dsh' : 'pure-agy';
+  const cands = [path.join(stagingDir, 'bridge')];
+  if (preferredEdition === 'pure-dsh') {
+    cands.push(path.join(stagingDir, 'pure-dsh', 'bridge'), path.join(stagingDir, 'pure-agy', 'bridge'));
+  } else {
+    cands.push(path.join(stagingDir, 'pure-agy', 'bridge'), path.join(stagingDir, 'pure-dsh', 'bridge'));
+  }
+  for (const cand of cands) {
+    if (fs.existsSync(path.join(cand, 'package.json')) && fs.existsSync(path.join(cand, 'src', 'bridge.js'))) {
+      return cand;
+    }
+  }
+  try {
+    for (const ent of fs.readdirSync(stagingDir, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue;
+      const sub = path.join(stagingDir, ent.name);
+      if (fs.existsSync(path.join(sub, 'package.json')) && fs.existsSync(path.join(sub, 'src', 'bridge.js'))) {
+        return sub;
+      }
+      const subBridge = path.join(sub, 'bridge');
+      if (fs.existsSync(path.join(subBridge, 'package.json')) && fs.existsSync(path.join(subBridge, 'src', 'bridge.js'))) {
+        return subBridge;
+      }
+      const subOrder = preferredEdition === 'pure-dsh'
+        ? [path.join(sub, 'pure-dsh', 'bridge'), path.join(sub, 'pure-agy', 'bridge')]
+        : [path.join(sub, 'pure-agy', 'bridge'), path.join(sub, 'pure-dsh', 'bridge')];
+      for (const sb of subOrder) {
+        if (fs.existsSync(path.join(sb, 'package.json')) && fs.existsSync(path.join(sb, 'src', 'bridge.js'))) {
+          return sb;
+        }
+      }
+    }
+  } catch {}
+  return stagingDir;
+}
+
+function findMonorepoRoot(startDir) {
+  let cur = path.resolve(startDir);
+  for (let i = 0; i < 5; i += 1) {
+    if (fs.existsSync(path.join(cur, 'packages', 'core', 'bridge'))) return cur;
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return '';
+}
+
+function locateExtractedCoreRoot(bridgeRoot) {
+  const mono = findMonorepoRoot(bridgeRoot);
+  if (mono) return path.join(mono, 'packages', 'core');
+  const editionRoot = path.dirname(bridgeRoot);
+  const cand1 = path.resolve(editionRoot, '..', 'packages', 'core');
+  if (fs.existsSync(path.join(cand1, 'bridge'))) return cand1;
+  const cand2 = path.resolve(editionRoot, 'packages', 'core');
+  if (fs.existsSync(path.join(cand2, 'bridge'))) return cand2;
+  return '';
+}
+
+function verifyStagingIntegrity(bridgeRoot) {
+  for (const segs of REQUIRED_VERIFY_FILES) {
+    const f = path.join(bridgeRoot, ...segs);
+    if (!fs.existsSync(f) || fs.statSync(f).size === 0) {
+      throw new Error(`更新包不完整：缺失或空文件 ${segs.join('/')}`);
+    }
+  }
+  const coreRoot = locateExtractedCoreRoot(bridgeRoot);
+  if (coreRoot) {
+    for (const segs of [['bridge', 'src', 'runtime-paths.js'], ['bridge', 'src', 'onebot-client.js']]) {
+      const f = path.join(coreRoot, ...segs);
+      if (!fs.existsSync(f) || fs.statSync(f).size === 0) {
+        throw new Error(`更新包共享核心缺失: packages/core/${segs.join('/')}`);
+      }
+    }
+  }
+}
+
+function verifyArchiveSha256(buf, expectedSha256) {
+  const expected = String(expectedSha256 || '').trim().toLowerCase();
+  if (!expected) return;
+  if (!/^[a-f0-9]{64}$/.test(expected)) {
+    throw new Error('提供的 SHA-256 摘要格式无效');
+  }
+  const actual = crypto.createHash('sha256').update(buf).digest('hex');
+  if (!crypto.timingSafeEqual(Buffer.from(actual, 'utf8'), Buffer.from(expected, 'utf8'))) {
+    throw new Error(`更新包 SHA-256 校验不匹配（期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…）`);
+  }
+}
+
+function runCommandAsync(cmd, args, { cwd, timeoutMs = 120_000, windowsVerbatimArguments = false } = {}) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const child = spawn(cmd, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      windowsVerbatimArguments,
+    });
+    const finish = (status, error = null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr, error });
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      finish(-1, new Error('command timeout'));
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (c) => { if (stdout.length < 65536) stdout += c.toString('utf8'); });
+    child.stderr?.on('data', (c) => { if (stderr.length < 65536) stderr += c.toString('utf8'); });
+    child.on('error', (err) => finish(null, err));
+    child.on('close', (code) => finish(code));
+  });
+}
+
+function copyTreeCountSync(src, dst, opts = {}) {
+  let count = 0;
+  const countWrap = (p) => {
+    const ok = typeof opts.filter === 'function' ? opts.filter(p) : true;
+    return ok;
+  };
+  const walkAndCount = (s, d) => {
+    if (!countWrap(s)) return;
+    const st = fs.statSync(s);
+    if (st.isDirectory()) {
+      fs.mkdirSync(d, { recursive: true });
+      for (const entry of fs.readdirSync(s, { withFileTypes: true })) {
+        walkAndCount(path.join(s, entry.name), path.join(d, entry.name));
+      }
+      return;
+    }
+    if (st.isFile()) {
+      if (opts.preserveExisting && fs.existsSync(d)) return;
+      fs.mkdirSync(path.dirname(d), { recursive: true });
+      fs.copyFileSync(s, d);
+      count += 1;
+    }
+  };
+  walkAndCount(src, dst);
+  return count;
+}
+
+function pruneNewEntriesInTarget(bakDir, curDir) {
+  if (!fs.existsSync(curDir)) return;
+  const curStat = fs.lstatSync(curDir);
+  if (!curStat.isDirectory()) {
+    if (!fs.existsSync(bakDir)) fs.rmSync(curDir, { recursive: true, force: true });
+    return;
+  }
+  if (!fs.existsSync(bakDir)) {
+    fs.rmSync(curDir, { recursive: true, force: true });
+    return;
+  }
+  for (const entry of fs.readdirSync(curDir, { withFileTypes: true })) {
+    const cPath = path.join(curDir, entry.name);
+    const bPath = path.join(bakDir, entry.name);
+    if (!fs.existsSync(bPath)) {
+      fs.rmSync(cPath, { recursive: true, force: true });
+    } else if (entry.isDirectory()) {
+      pruneNewEntriesInTarget(bPath, cPath);
+    }
+  }
+}
+
+async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} }) {
+  verifyStagingIntegrity(bridgeRoot);
+  fs.mkdirSync(dstDir, { recursive: true });
+
+  const dstEditionDir = path.dirname(dstDir);
+  const srcEditionDir = path.dirname(bridgeRoot);
+  const srcCoreRoot = locateExtractedCoreRoot(bridgeRoot);
+  const dstMonorepoRoot = findMonorepoRoot(dstDir) || path.resolve(dstEditionDir, '..');
+  const srcMonorepoRoot = findMonorepoRoot(bridgeRoot) || path.resolve(srcEditionDir, '..');
+  const dstCoreRoot = fs.existsSync(path.join(dstMonorepoRoot, 'packages', 'core'))
+    ? path.join(dstMonorepoRoot, 'packages', 'core')
+    : '';
+  const hasRootPkg = fs.existsSync(path.join(dstMonorepoRoot, 'package.json'))
+    && fs.existsSync(path.join(srcMonorepoRoot, 'package.json'));
+
+  const depsUnchanged = (fs.existsSync(path.join(dstDir, 'node_modules', '@modelcontextprotocol', 'sdk'))
+    || fs.existsSync(path.join(dstMonorepoRoot, 'node_modules', '@modelcontextprotocol', 'sdk')))
+    && sameDependencies(path.join(dstDir, 'package.json'), path.join(bridgeRoot, 'package.json'));
+
+  const isSensitiveOrRuntimePath = (normPath, baseName) => (
+    normPath.includes('/node_modules')
+    || normPath.endsWith('.tmp')
+    || normPath.includes('.bak')
+    || baseName === 'config.json'
+    || normPath.endsWith('/state') || normPath.includes('/state/')
+    || normPath.endsWith('/data') || normPath.includes('/data/')
+    || normPath.endsWith('/logs') || normPath.includes('/logs/')
+    || baseName === '.client-token'
+  );
+  const filterBridge = (p) => {
+    const norm = p.replace(/\\/g, '/').toLowerCase();
+    return !isSensitiveOrRuntimePath(norm, path.basename(norm));
+  };
+  const filterClient = (p) => {
+    const norm = p.replace(/\\/g, '/').toLowerCase();
+    const base = path.basename(norm);
+    if (isSensitiveOrRuntimePath(norm, base)) return false;
+    if (norm.includes('/browser-profile') || norm.includes('/client-profile')) return false;
+    if (norm.endsWith('.log') || norm.endsWith('.exe') || base === 'settings.json') return false;
+    return true;
+  };
+
+  // 单一真源 SYNC_MANIFEST：备份快照与目标写入同源同步，彻底消除清单分裂
+  const syncEntries = [
+    ...ITEMS_TO_SYNC.map((rel) => ({
+      key: `bridge_${rel}`,
+      srcPath: path.join(bridgeRoot, rel),
+      dstPath: path.join(dstDir, rel),
+      filter: filterBridge,
+    })),
+    {
+      key: 'roles',
+      srcPath: path.join(bridgeRoot, 'roles'),
+      dstPath: path.join(dstDir, 'roles'),
+      filter: filterBridge,
+      preserveExisting: true,
+    },
+    {
+      key: 'meta',
+      srcPath: '',
+      dstPath: path.join(dstDir, INSTALL_META_FILE),
+      filter: filterBridge,
+      snapshotOnly: true,
+    },
+    ...(fs.existsSync(path.join(dstEditionDir, 'client')) ? [{
+      key: 'client',
+      srcPath: path.join(srcEditionDir, 'client'),
+      dstPath: path.join(dstEditionDir, 'client'),
+      filter: filterClient,
+    }] : []),
+    ...(fs.existsSync(path.join(dstEditionDir, 'agy-workspace')) ? [{
+      key: 'agy_ws',
+      srcPath: path.join(srcEditionDir, 'agy-workspace'),
+      dstPath: path.join(dstEditionDir, 'agy-workspace'),
+      filter: filterBridge,
+    }] : []),
+    ...(srcCoreRoot && dstCoreRoot && path.resolve(srcCoreRoot) !== path.resolve(bridgeRoot, '..') ? [{
+      key: 'core',
+      srcPath: srcCoreRoot,
+      dstPath: dstCoreRoot,
+      filter: filterBridge,
+    }] : []),
+    ...(hasRootPkg ? [
+      { key: 'root_pkg', srcPath: path.join(srcMonorepoRoot, 'package.json'), dstPath: path.join(dstMonorepoRoot, 'package.json'), filter: filterBridge },
+      { key: 'root_lock', srcPath: path.join(srcMonorepoRoot, 'package-lock.json'), dstPath: path.join(dstMonorepoRoot, 'package-lock.json'), filter: filterBridge },
+    ] : []),
+  ];
+
+  // 快照备份旧文件（并记录原本不存在的目标，回滚时同步清理新增残留文件）
+  const backupBase = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-rollback-'));
+  const backupRecords = [];
+
+  try {
+    for (const item of syncEntries) {
+      const existedBefore = fs.existsSync(item.dstPath);
+      const bakDst = path.join(backupBase, item.key);
+      if (existedBefore) {
+        copyTreeSafeSync(item.dstPath, bakDst, { filter: item.filter });
+      }
+      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore });
+    }
+
+    let updatedFiles = 0;
+    for (const item of syncEntries) {
+      if (item.snapshotOnly || !item.srcPath || !fs.existsSync(item.srcPath)) continue;
+      updatedFiles += copyTreeCountSync(item.srcPath, item.dstPath, {
+        filter: item.filter,
+        preserveExisting: Boolean(item.preserveExisting),
+      });
+    }
+
+    verifyStagingIntegrity(dstDir);
+    if (typeof meta.verifyInstalled === 'function') {
+      await meta.verifyInstalled(dstDir);
+    }
+
+    if (!depsUnchanged && !meta.skipNpmInstall) {
+      const installCwd = hasRootPkg ? dstMonorepoRoot : dstDir;
+      const npmArgs = ['install', '--omit=dev', '--no-audit', '--no-fund'];
+      const npmRes = process.platform === 'win32'
+        ? await runCommandAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"npm.cmd ${npmArgs.join(' ')}"`], {
+            cwd: installCwd,
+            timeoutMs: 180_000,
+            windowsVerbatimArguments: true,
+          })
+        : await runCommandAsync('npm', npmArgs, { cwd: installCwd, timeoutMs: 180_000 });
+      if (npmRes.status !== 0) {
+        throw new Error(`安装更新后的 npm 依赖失败：${(npmRes.stderr || npmRes.stdout || '').slice(0, 260)}`);
+      }
+    }
+
+    let version = meta.version || '1.0.0';
+    try {
+      const newPkg = JSON.parse(fs.readFileSync(path.join(dstDir, 'package.json'), 'utf8'));
+      if (newPkg?.version) version = String(newPkg.version);
+    } catch {}
+
+    const payload = {
+      version,
+      commitSha: String(meta.commitSha || ''),
+      commitDate: String(meta.commitDate || new Date().toISOString()),
+      commitMessage: String(meta.commitMessage || ''),
+      installedAt: new Date().toISOString(),
+      repo: String(meta.repo || ''),
+      branch: String(meta.branch || DEFAULT_BRANCH),
+      method,
+    };
+    fs.writeFileSync(path.join(dstDir, INSTALL_META_FILE), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    return {
+      ok: true,
+      method,
+      updatedFiles,
+      depsUpdated: !depsUnchanged,
+      current: {
+        version,
+        displayVersion: formatDisplayVersion(version),
+        commitSha: payload.commitSha,
+        shortSha: payload.commitSha.slice(0, 7),
+      },
+    };
+  } catch (err) {
+    const rollbackErrors = [];
+    for (const rec of backupRecords) {
+      try {
+        if (!rec.existedBefore) {
+          if (fs.existsSync(rec.targetPath)) fs.rmSync(rec.targetPath, { recursive: true, force: true });
+        } else {
+          pruneNewEntriesInTarget(rec.bakDst, rec.targetPath);
+          if (fs.existsSync(rec.bakDst)) copyTreeSafeSync(rec.bakDst, rec.targetPath);
+        }
+      } catch (rbErr) {
+        rollbackErrors.push(`${path.basename(rec.targetPath)}: ${rbErr?.message ?? rbErr}`);
+      }
+    }
+    const rbSuffix = rollbackErrors.length > 0
+      ? `（⚠️ 部分文件回滚异常: ${rollbackErrors.join('; ')}）`
+      : '（已自动回滚至升级前版本）';
+    throw new Error(`${err?.message || err}${rbSuffix}`);
+  } finally {
+    try { fs.rmSync(backupBase, { recursive: true, force: true }); } catch {}
+  }
+}
+
+export async function checkPluginUpdate({
+  codeRoot = RUNTIME_CODE_ROOT,
+  repo = '',
+  branch = DEFAULT_BRANCH,
+  manifestUrl = '',
+  allowedHosts = [],
+  fetchImpl = fetch,
+  allowInsecure = false,
+} = {}) {
+  const local = getLocalVersionInfo(codeRoot);
+  const slug = resolveRepoSlug(codeRoot, repo || local.repo);
+
+  if (manifestUrl) {
+    const res = await safeFetchWithRedirects(manifestUrl, {
+      fetchImpl,
+      timeoutMs: 12_000,
+      allowedHosts,
+      allowInsecure,
+    });
+    if (!res.ok) throw new Error(`拉取镜像版本清单失败（HTTP ${res.status}）`);
+    const json = await res.json();
+    const remoteVer = String(json?.version || local.version);
+    const hasUpdate = compareVersions(remoteVer, local.version) > 0
+      || (Boolean(json?.commitSha) && Boolean(local.commitSha) && json.commitSha !== local.commitSha);
+    return {
+      ok: true,
+      hasUpdate,
+      remoteVersion: remoteVer,
+      local,
+      remote: {
+        version: remoteVer,
+        displayVersion: formatDisplayVersion(remoteVer),
+        commitSha: String(json?.commitSha || ''),
+        shortSha: String(json?.commitSha || '').slice(0, 7),
+        commitMessage: String(json?.notes || json?.commitMessage || ''),
+        archiveUrl: String(json?.archiveUrl || json?.tarballUrl || ''),
+        sha256: String(json?.sha256 || json?.checksum || ''),
+      },
+    };
+  }
+
+  if (!slug) {
+    return {
+      ok: true,
+      hasUpdate: false,
+      local,
+      remote: null,
+      message: '未配置远程仓库（当前支持本地压缩包导入升级，或在设置里填入镜像 manifestUrl / GitHub 仓库）。',
+    };
+  }
+
+  const res = await safeFetchWithRedirects(`https://api.github.com/repos/${slug}/commits/${encodeURIComponent(branch)}`, {
+    fetchImpl,
+    headers: { 'User-Agent': 'tealbridge-open-starter-updater', Accept: 'application/vnd.github+json' },
+    timeoutMs: 12_000,
+    allowedHosts,
+    allowInsecure,
+  });
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(`检查更新失败（GitHub HTTP 404，仓库可能尚未设为公开或分支 ${branch} 不存在）`);
+    }
+    throw new Error(`检查更新失败（GitHub HTTP ${res.status}）`);
+  }
+  const data = await res.json();
+  const sha = String(data?.sha || '').trim();
+  const hasUpdate = Boolean(sha && (!local.commitSha || local.commitSha !== sha));
+  return {
+    ok: true,
+    hasUpdate,
+    remoteVersion: sha.slice(0, 7) || local.version,
+    local,
+    remote: {
+      repo: slug,
+      branch,
+      commitSha: sha,
+      shortSha: sha.slice(0, 7),
+      commitDate: String(data?.commit?.committer?.date || ''),
+      commitMessage: String(data?.commit?.message || '').split('\n')[0].trim(),
+    },
+  };
+}
+
+export async function applyLocalArchiveUpdate({
+  archiveBuffer,
+  archiveType = 'zip',
+  codeRoot = RUNTIME_CODE_ROOT,
+  skipNpmInstall = false,
+  expectedSha256 = '',
+  commitSha = '',
+  repo = '',
+} = {}) {
+  const dstDir = path.resolve(codeRoot);
+  if (fs.existsSync(path.join(dstDir, '.git'))) {
+    const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dstDir, encoding: 'utf8', windowsHide: true });
+    if (dirty.status === 0 && dirty.stdout.trim()) {
+      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码');
+    }
+  }
+  assertSufficientDiskSpace(path.dirname(dstDir), 150);
+
+  const buf = Buffer.isBuffer(archiveBuffer) ? archiveBuffer : Buffer.from(archiveBuffer);
+  if (buf.length > MAX_ARCHIVE_BYTES) {
+    throw new Error(`本地更新包超出安全大小上限 (${Math.round(MAX_ARCHIVE_BYTES / 1024 / 1024)}MB)`);
+  }
+  verifyArchiveSha256(buf, expectedSha256);
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-local-update-'));
+  try {
+    const extractDir = path.join(tmpBase, 'extracted');
+    if (archiveType === 'tar.gz' || archiveType === 'tgz') {
+      extractTarGzBufferSync(buf, extractDir, { stripComponents: 0 });
+    } else {
+      extractZipBufferSync(buf, extractDir, { stripComponents: 0 });
+    }
+    const bridgeRoot = locateExtractedBridgeRoot(extractDir, dstDir);
+    const localInfo = getLocalVersionInfo(dstDir);
+    return await applyStagingToCodeRoot({
+      bridgeRoot,
+      dstDir,
+      method: `local-${archiveType}`,
+      meta: {
+        skipNpmInstall,
+        commitSha: commitSha || localInfo.commitSha,
+        repo: repo || localInfo.repo,
+        commitMessage: `Local ${archiveType} archive update`,
+      },
+    });
+  } finally {
+    try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}
+  }
+}
+
+export async function performOnlineUpdate({
+  codeRoot = RUNTIME_CODE_ROOT,
+  repo = '',
+  branch = DEFAULT_BRANCH,
+  manifestUrl = '',
+  mirrorArchiveUrl = '',
+  sourceTarballDir = '',
+  expectedSha256 = '',
+  allowedHosts = [],
+  fetchImpl = fetch,
+  skipNpmInstall = false,
+  allowInsecure = false,
+  verifyInstalled = null,
+} = {}) {
+  const dstDir = path.resolve(codeRoot);
+  if (fs.existsSync(path.join(dstDir, '.git'))) {
+    const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dstDir, encoding: 'utf8', windowsHide: true });
+    if (dirty.status === 0 && dirty.stdout.trim()) {
+      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新');
+    }
+  }
+  assertSufficientDiskSpace(path.dirname(dstDir), 150);
+
+  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-online-update-'));
+  try {
+    if (sourceTarballDir && fs.existsSync(sourceTarballDir)) {
+      const staging = path.join(tmpBase, 'mock');
+      copyTreeSafeSync(sourceTarballDir, staging);
+      return await applyStagingToCodeRoot({
+        bridgeRoot: locateExtractedBridgeRoot(staging, dstDir),
+        dstDir,
+        method: 'local-staging',
+        meta: { skipNpmInstall, commitMessage: 'Offline staging update', verifyInstalled },
+      });
+    }
+
+    const local = getLocalVersionInfo(dstDir);
+    const slug = resolveRepoSlug(dstDir, repo || local.repo);
+    let remoteSha = '';
+    let resolvedMirrorUrl = mirrorArchiveUrl;
+    let resolvedHash = expectedSha256;
+    let manifestTrustedHost = false;
+
+    if (manifestUrl) {
+      const mUrl = assertSafeUpdateUrl(manifestUrl, { allowedHosts, allowInsecure });
+      manifestTrustedHost = DEFAULT_ALLOWED_HOSTS.has(mUrl.hostname.toLowerCase());
+      const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, manifestUrl, allowedHosts, fetchImpl, allowInsecure });
+      if (check?.remote?.commitSha) remoteSha = check.remote.commitSha;
+      if (!resolvedMirrorUrl && check?.remote?.archiveUrl) resolvedMirrorUrl = check.remote.archiveUrl;
+      if (!resolvedHash && manifestTrustedHost && check?.remote?.sha256) resolvedHash = check.remote.sha256;
+    } else if (slug && !resolvedMirrorUrl) {
+      try {
+        const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, allowedHosts, fetchImpl, allowInsecure });
+        if (check?.remote?.commitSha) remoteSha = check.remote.commitSha;
+      } catch {}
+    }
+
+    const archiveUrl = resolvedMirrorUrl || (slug ? `https://codeload.github.com/${slug}/tar.gz/refs/heads/${encodeURIComponent(branch)}` : '');
+    if (!archiveUrl) {
+      throw new Error('未配置远程仓库或镜像地址；可使用本地压缩包（.zip / .tar.gz）离线升级');
+    }
+
+    const parsedArchive = assertSafeUpdateUrl(archiveUrl, { allowedHosts, allowInsecure });
+    if (!DEFAULT_ALLOWED_HOSTS.has(parsedArchive.hostname.toLowerCase()) && !resolvedHash) {
+      throw new Error(`非 GitHub 官方域名的镜像包（${parsedArchive.hostname}）必须提供可信的 expectedSha256 校验值`);
+    }
+
+    const res = await safeFetchWithRedirects(archiveUrl, {
+      fetchImpl,
+      headers: { 'User-Agent': 'tealbridge-open-starter-updater' },
+      timeoutMs: 90_000,
+      allowedHosts,
+      allowInsecure,
+    });
+    if (!res.ok) throw new Error(`下载更新包失败（HTTP ${res.status}）`);
+    const buf = await readResponseBytesWithLimit(res, MAX_ARCHIVE_BYTES);
+    verifyArchiveSha256(buf, resolvedHash);
+
+    const extractDir = path.join(tmpBase, 'archive');
+    if (/\.zip(?:[?#]|$)/i.test(archiveUrl)) {
+      extractZipBufferSync(buf, extractDir, { stripComponents: 0 });
+    } else {
+      extractTarGzBufferSync(buf, extractDir, { stripComponents: 1 });
+    }
+    return await applyStagingToCodeRoot({
+      bridgeRoot: locateExtractedBridgeRoot(extractDir, dstDir),
+      dstDir,
+      method: resolvedMirrorUrl ? 'mirror-archive' : 'github-tarball',
+      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall },
+    });
+  } finally {
+    try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}
+  }
+}

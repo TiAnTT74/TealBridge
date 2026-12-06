@@ -1,0 +1,90 @@
+name: TealBridge CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: ['22.13', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install Monorepo dependencies
+        run: npm ci
+
+      - name: Run unit and security regression tests (Monorepo workspaces)
+        run: npm test
+
+      - name: Verify single-edition standalone test run
+        working-directory: pure-agy/bridge
+        run: npm test
+
+      - name: Run privacy & leaked-path scan
+        run: npm run privacy-scan
+
+      - name: Validate HTML inline scripts & all Markdown relative links
+        shell: bash
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const vm = require('node:vm');
+
+          for (const htmlFile of [
+            'pure-agy/bridge/public/console.html',
+            'pure-dsh/bridge/public/console.html',
+            'pure-agy/client/ui.html',
+            'pure-dsh/client/ui.html',
+          ]) {
+            const html = fs.readFileSync(htmlFile, 'utf8');
+            let idx = 0;
+            for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)) {
+              idx += 1;
+              if (!m[1].trim()) continue;
+              new vm.Script(m[1], { filename: `${htmlFile}:script${idx}` });
+            }
+            console.log(`OK HTML scripts (${idx}): ${htmlFile}`);
+          }
+
+          const mdFiles = [];
+          const walkMd = (dir) => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (ent.name === 'node_modules' || ent.name === '.git' || ent.name === 'archive') continue;
+              const full = path.join(dir, ent.name);
+              if (ent.isDirectory()) walkMd(full);
+              else if (ent.isFile() && ent.name.toLowerCase().endsWith('.md')) mdFiles.push(full);
+            }
+          };
+          walkMd('.');
+
+          for (const mdFile of mdFiles) {
+            const text = fs.readFileSync(mdFile, 'utf8');
+            const dir = path.dirname(mdFile);
+            for (const m of text.matchAll(/\[[^\]]*\]\(([^)#?\s]+)(?:#[^)\s]*)?\)/g)) {
+              const target = m[1];
+              if (/^(?:https?:|mailto:|data:|file:)/i.test(target)) continue;
+              const decoded = decodeURIComponent(target);
+              const resolved = path.resolve(dir, decoded);
+              if (!fs.existsSync(resolved)) {
+                throw new Error(`Broken Markdown link in ${mdFile}: ${target} -> ${resolved}`);
+              }
+            }
+          }
+          console.log(`OK ${mdFiles.length} Markdown files verified.`);
+          EOF

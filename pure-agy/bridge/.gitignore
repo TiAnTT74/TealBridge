@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+.npm-cache/
+
+# Runtime state, data, logs and local config (never publish)
+config.json
+state/
+data/
+logs/
+audio/
+ollama/
+browser-profile/
+client-profile/
+roles/backup/
+*.log
+*.bak
+*.bak-*
+*.tmp-*
+backup-*/

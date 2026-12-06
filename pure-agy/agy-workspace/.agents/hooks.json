@@ -1,0 +1,16 @@
+{
+  "hakimi-sandbox-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs'),p=require('path');const c=['.agents/scripts/pre-tool-guard.mjs','scripts/pre-tool-guard.mjs'].map(x=>p.resolve(process.cwd(),x)).find(x=>fs.existsSync(x));if(!c){process.stdout.write(JSON.stringify({decision:'deny',reason:'Guard missing'}));process.exit(0);}import(require('url').pathToFileURL(c).href);\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

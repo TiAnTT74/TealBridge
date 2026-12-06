@@ -1,0 +1,27 @@
+{
+  "name": "tealbridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TealBridge (青桥) - Open-Source QQ AI Companion & Multi-Protocol Agent Bridge Monorepo",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TiAnTT74/TealBridge.git"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "packages/core/bridge",
+    "pure-agy/bridge",
+    "pure-dsh/bridge"
+  ],
+  "scripts": {
+    "test": "npm test --workspace=@tealbridge/pure-agy && npm test --workspace=@tealbridge/pure-dsh",
+    "privacy-scan": "node packages/core/bridge/scripts/privacy-scan.mjs",
+    "start:agy": "npm start --workspace=@tealbridge/pure-agy",
+    "start:dsh": "npm start --workspace=@tealbridge/pure-dsh",
+    "setup:dsh": "npm run setup:dsh --workspace=@tealbridge/pure-dsh",
+    "install:plugin": "npm run install:plugin --workspace=@tealbridge/pure-agy"
+  }
+}

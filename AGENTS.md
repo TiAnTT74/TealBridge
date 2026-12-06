@@ -1,0 +1,28 @@
+# TealBridge（青桥）· AI Agent 协作与安全规范
+
+当用户将本仓库目录交给 Antigravity / DSH Agent 执行部署、排错或二次开发时，请严格遵守以下规则：
+
+1. **按需选择分支，禁止跨目录混改**：
+   - `packages/core/`：共享 Monorepo 核心 workspace（`@tealbridge/core`，包含公共 `bridge/src/`、`bridge/scripts/`、`bridge/plugins/` 与 `client/` 公共脚本），由根 `package.json` 的 npm workspaces 统一挂载，改后需回归两套分支；**注意双端 `src/bridge.js` 与 `public/console.html` 为分支适配入口，修改共同安全逻辑或接口时务必保持两端同步并通过检查脚本**。
+   - `pure-agy/`（`@tealbridge/pure-agy`）：仅 Antigravity CLI；工作区在 `pure-agy/agy-workspace/`，安全钩子在 `.agents/scripts/pre-tool-guard.mjs`，MCP `onebot-safe` 指向 `packages/core/bridge/src/mcp-onebot-safe.js`（启动时由 `antigravity-cli.js` 自动写入工作区/沙箱的 `mcp_config.json`；`hakimi-qq*` 目录名仅为历史升级兼容保留）。
+   - `pure-dsh/`（`@tealbridge/pure-dsh`）：仅 DeepSeek Harness (WorkBuddy CN)；MCP 由 `packages/core/bridge/scripts/setup-dsh.mjs`（可在 `pure-dsh/bridge` 运行 `npm run setup:dsh`）管理（`mcp-onebot`、`mcp-onebot-host`、`mcp-web-search-safe`）。修改 `dsh/agent-presets/<name>/agent.cordis.yml` 后必须运行 `node scripts/build-agent-preset-patches.mjs` 同步产物。
+   - `dual-dsh-agy/`：仅双端混跑文档指南。
+   - `docs/archive/`：仅历史内部版本（V0.3–V0.5）归档参考，**禁止 AI Agent 按归档文件执行部署**；老版本升级请看 `docs/guides/MIGRATION_FROM_LEGACY.md`。
+2. **代码与用户数据严格分离（`src/runtime-paths.js`）**：
+   - **代码根目录 `CODE_ROOT`**：`<branch>/bridge/`（静态网页 `public/`、资产 `assets/`、代码 `src/`、`scripts/`、`dsh/`）。
+   - **可写数据目录 `DATA_DIR`**：默认 `<branch>/data/`（可通过 `TEALBRIDGE_DATA_DIR` / `HAKIMI_DATA_DIR` 环境变量或 `node scripts/set-datadir.mjs` 重定向）。`config.json`、`state/`、`roles/`、`data/`、`audio/` 一律落在 `DATA_DIR`，**严禁**把真实令牌或隐私状态写入 `bridge/` 源码树。
+3. **`loadConfig()` 显式白名单铁律**：
+   - `bridge/src/bridge.js` 的 `loadConfig()` 采用显式逐字段登记。凡是在 `config.json` 新增顶级字段，必须在 `loadConfig()` 中同步登记，否则运行期静默失效并在 `health.js` 告警。
+4. **控制台 `section[data-page]` 首行铁律**：
+   - 在 `bridge/public/console.html` 新增 `<section data-page="...">` 时，第一个子标签必须是 `<h2>...</h2>`。
+5. **`.bat` 批处理纯 ASCII**：
+   - 任何 `.bat` 文件只能包含 ASCII / 英文字符，避免 Windows GBK/UTF-8 编码错乱。
+6. **无外部专有 QQ SDK**：
+   - 禁止重新引入 `@snowluma/sdk`、`@snowluma/mcp` 或任何 `postinstall` 原生补丁；所有 QQ 协议扩展经由 `src/onebot-client.js` 标准 OneBot v11 封装并在扩展动作（如 `fetch_custom_face_detail`、`fetch_ptt_text`）缺失时优雅降级。
+7. **修改后必跑验证与文档协作约定**：
+   - 在仓库根目录（推荐一次性跑全量 Monorepo 测试与脱敏扫描）或对应分支 `bridge/` 下运行：
+     ```powershell
+     npm test
+     npm run privacy-scan
+     ```
+   - **文档先读后改与演进约定**：动工前先查阅当前分支 `docs/` 下已有文档（`pure-dsh/` 含模块化 `docs/<模块>/白皮书.md` 与 `交接.md`，`pure-agy/` 含 `docs/00-总览.md` 等说明）；凡修改代码、配置或新增功能，**务必同步更新或新建对应模块文档与交接记录**（若客户端「文档 → 检查同步」提示红灯，说明代码改动尚未补充交接记录，请主动补齐，不要靠人工提醒）。

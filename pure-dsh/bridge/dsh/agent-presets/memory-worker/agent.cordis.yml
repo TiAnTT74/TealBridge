@@ -1,0 +1,31 @@
+# memory-worker: 桥接记忆提炼专用最小 preset。
+#
+# 目标：把 worker 的 system prompt 从完整 QQ agent（角色卡 + QQ 工具面 + Mnemon）
+# 压到“只做 JSON 提炼”的最小面。
+# - complete: true + includeRuntimeContext: false：不拼 DSH 的 coding-agent 基础提示，
+#   也不注入工作目录等运行时上下文（minimal preset 同款字段）。
+# - 不挂任何工具：无 bash/pwsh、无文件读写、无 QQ MCP、无联网 MCP。
+# - qq-tool-restrict 行是仓库构建器的硬要求（preset 必须带安全守卫），
+#   这里没有工具可放行，守卫只作为兜底。
+# - memory-worker-tool-restrict 用 tools.restrict({allow: []}) 把 DSH 继承的
+#   全局工具（118 个 MCP/宿主工具）全部从 schema 隐藏；不加这行，preset 再小
+#   worker 首轮 input 仍有 34k，其中约 30k 是工具描述。
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    prefix: |-
+      You are a text-only memory extraction worker for a QQ chat bridge.
+      The user message is a conversation transcript plus an extraction schema.
+      Follow the schema exactly. Output ONLY the requested JSON array.
+      Do not call tools. Do not explain. Do not add Markdown.
+    complete: true
+    includeRuntimeContext: false
+
+- id: qq-tool-restrict
+  name: ./qq-tool-restrict.mjs
+  config: {}
+
+- id: memory-worker-tool-restrict
+  name: qq-agent-presets/memory-worker-tool-restrict.mjs
+  config: {}

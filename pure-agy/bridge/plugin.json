@@ -1,0 +1,17 @@
+{
+  "name": "tealbridge-qq",
+  "displayName": "TealBridge · 青桥控制台",
+  "version": "1.0.0",
+  "description": "TealBridge（青桥）开源多协议 QQ AI 桥接控制台：OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI / 通用 Webhook、代码数据分离、三步向导、大群防风控与轻记忆。",
+  "homepage": "https://github.com/TiAnTT74/TealBridge",
+  "sidecars": {
+    "tealbridge_console": {
+      "command": "node",
+      "args": ["sidecars/hakimi_console/main.mjs"]
+    }
+  },
+  "suggestedPrompts": [
+    "帮我检查 TealBridge 当前的体检状态与 OneBot 连接",
+    "打开 TealBridge 青桥控制台接入向导"
+  ]
+}

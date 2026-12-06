@@ -1,0 +1,2253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TealBridge · 青桥</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" id="metaThemeColor" content="#F5F5F7">
+<link rel="icon" href="/icon.png?v=catb1" type="image/png">
+<script>
+(function () {
+  var theme;
+  try {
+    var saved = localStorage.getItem('qq-console-theme');
+    theme = saved === 'dark' || saved === 'light'
+      ? saved
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  } catch (e) {
+    theme = 'light';
+  }
+  document.documentElement.dataset.theme = theme;
+  var meta = document.getElementById('metaThemeColor');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#242426' : '#F5F5F7');
+})();
+</script>
+<style>
+  :root{
+    --font-sans:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Sarasa UI SC','Segoe UI','Microsoft YaHei UI',system-ui,sans-serif;
+    --font-mono:'SF Mono','Cascadia Mono',ui-monospace,Consolas,monospace;
+    --bg:#FFFFFF;
+    --shell:#F5F5F7;
+    --bar:rgba(245,245,247,.90);
+    --panel:#FFFFFF;
+    --tile:#F9F9FB;
+    --tile-hover:#F3F3F7;
+    --panel2:rgba(0,0,0,.055);
+    --hover:rgba(0,0,0,.035);
+    --selected:#FFFFFF;
+    --line:rgba(0,0,0,.08);
+    --line-strong:rgba(0,0,0,.15);
+    --line-subtle:rgba(0,0,0,.055);
+    --text:#1D1D1F;
+    --text-strong:#000000;
+    --muted:#6E6E73;
+    --muted-soft:#8E8E93;
+    --ok:#34C759;
+    --ok-text:#1D8348;
+    --ok-ring:rgba(52,199,89,.18);
+    --warn:#B25000;
+    --warn-bg:#FFF6E5;
+    --warn-fg:#8C4A00;
+    --err:#FF3B30;
+    --err-text:#D70015;
+    --idle:#C7C7CC;
+    --switch-off:#E5E5EA;
+    --switch-on:#34C759;
+    --accent:#14B8A6;
+    --accent-hover:#0D9488;
+    --accent-soft:rgba(20,184,166,.12);
+    --accent-border:rgba(20,184,166,.32);
+    --btn-primary-bg:#1D1D1F;
+    --btn-primary-hover:#000000;
+    --btn-primary-fg:#FFFFFF;
+    --btn-soft-bg:rgba(0,0,0,.055);
+    --btn-soft-hover:rgba(0,0,0,.095);
+    --danger-bg:rgba(255,59,48,.09);
+    --danger-hover:rgba(255,59,48,.16);
+    --danger-fg:#D70015;
+    --code-bg:rgba(0,0,0,.045);
+    --code-fg:#3A3A3C;
+    --pre-bg:#F5F5F7;
+    --pre-fg:#1D1D1F;
+    --toast-bg:rgba(29,29,31,.92);
+    --toast-fg:#FFFFFF;
+    --mask:rgba(0,0,0,.26);
+    --fish-down-bg:rgba(255,255,255,.94);
+    --shadow-card:0 1px 2px rgba(0,0,0,.04),0 0 0 .5px rgba(0,0,0,.05);
+    --shadow-pill:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.05);
+    --shadow-pop:0 20px 48px rgba(0,0,0,.18);
+    --spring:cubic-bezier(.22,1,.36,1);
+    color-scheme:light;
+  }
+  :root[data-theme="dark"]{
+    --bg:#1C1C1E;
+    --shell:#242426;
+    --bar:rgba(36,36,38,.90);
+    --panel:#1C1C1E;
+    --tile:#262629;
+    --tile-hover:#2E2E32;
+    --panel2:rgba(255,255,255,.08);
+    --hover:rgba(255,255,255,.045);
+    --selected:#3A3A3C;
+    --line:rgba(255,255,255,.085);
+    --line-strong:rgba(255,255,255,.16);
+    --line-subtle:rgba(255,255,255,.06);
+    --text:#F5F5F7;
+    --text-strong:#FFFFFF;
+    --muted:#98989D;
+    --muted-soft:#6E6E73;
+    --ok:#30D158;
+    --ok-text:#30D158;
+    --ok-ring:rgba(48,209,88,.20);
+    --warn:#FFD60A;
+    --warn-bg:rgba(255,214,10,.12);
+    --warn-fg:#FFD60A;
+    --err:#FF453A;
+    --err-text:#FF6961;
+    --idle:#48484A;
+    --switch-off:#3A3A3C;
+    --switch-on:#30D158;
+    --accent:#F0B429;
+    --accent-hover:#FFD060;
+    --accent-soft:rgba(240,180,41,.15);
+    --accent-border:rgba(240,180,41,.36);
+    --btn-primary-bg:#0A84FF;
+    --btn-primary-hover:#3395FF;
+    --btn-primary-fg:#FFFFFF;
+    --btn-soft-bg:rgba(255,255,255,.08);
+    --btn-soft-hover:rgba(255,255,255,.14);
+    --danger-bg:rgba(255,69,58,.14);
+    --danger-hover:rgba(255,69,58,.24);
+    --danger-fg:#FF6961;
+    --code-bg:rgba(255,255,255,.07);
+    --code-fg:#D1D1D6;
+    --pre-bg:#141416;
+    --pre-fg:#E5E5EA;
+    --toast-bg:rgba(245,245,247,.94);
+    --toast-fg:#1C1C1E;
+    --mask:rgba(0,0,0,.55);
+    --fish-down-bg:rgba(28,28,30,.92);
+    --shadow-card:0 1px 2px rgba(0,0,0,.22),0 0 0 .5px rgba(255,255,255,.06);
+    --shadow-pill:0 1px 3px rgba(0,0,0,.34);
+    --shadow-pop:0 24px 56px rgba(0,0,0,.55);
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font-sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+
+  /* ── 顶栏（三栏居中 Grid + 纯合成滑块）── */
+  header{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;height:48px;padding:0 18px;background:var(--shell);border-bottom:1px solid var(--line);flex:0 0 auto;z-index:20}
+  .brand{display:flex;align-items:center;gap:8px;min-width:0}
+  header h1{font-size:14px;margin:0;font-weight:600;color:var(--text-strong);letter-spacing:-.1px;white-space:nowrap;line-height:1;flex:none}
+  header .sub{color:var(--muted);font-size:11.5px;white-space:nowrap;line-height:1;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .tabs{position:relative;justify-self:center;display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--panel2);flex:none}
+  .tab-pill{position:absolute;top:3px;left:0;height:calc(100% - 6px);width:72px;border-radius:7px;background:var(--selected);box-shadow:var(--shadow-pill);transition:transform .2s var(--spring);will-change:transform;pointer-events:none;z-index:0}
+  button.tab{position:relative;z-index:1;min-width:72px;background:transparent;border:0;color:var(--muted);padding:4px 10px;border-radius:7px;font-size:12.5px;font-weight:500;cursor:pointer;transition:color .14s ease-out,background-color .14s ease-out;text-align:center;white-space:nowrap}
+  button.tab:hover:not(:disabled){color:var(--text-strong);background:var(--hover)}
+  button.tab.active,button.tab.active:hover:not(:disabled),button.tab.active:focus-visible{color:var(--text-strong);background:transparent}
+  button.tab:active:not(:disabled){transform:none}
+  .head-acts{justify-self:end;display:flex;align-items:center;gap:4px;min-width:0}
+
+  /* ── 按钮与按压微交互（仅动画化 transform / opacity）── */
+  button{background:var(--btn-soft-bg);color:var(--text);border:0;border-radius:7px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer;transition:background-color .14s ease-out,color .14s ease-out,transform .12s var(--spring),opacity .14s ease-out;display:inline-flex;align-items:center;justify-content:center;gap:5px}
+  button:hover:not(:disabled){background:var(--btn-soft-hover);color:var(--text-strong)}
+  button:active:not(:disabled){transform:scale3d(.96,.96,1)}
+  button:disabled{opacity:.38;cursor:not-allowed}
+  button.primary{background:var(--btn-primary-bg);color:var(--btn-primary-fg)}
+  button.primary:hover:not(:disabled){background:var(--btn-primary-hover);color:var(--btn-primary-fg)}
+  button.danger{background:var(--danger-bg);color:var(--danger-fg)}
+  button.danger:hover:not(:disabled){background:var(--danger-hover);color:var(--danger-fg)}
+  button.ghost{background:transparent;color:var(--muted);padding:5px 8px;border-radius:7px}
+  button.ghost:hover:not(:disabled){background:var(--btn-soft-bg);color:var(--text-strong)}
+  button.icon-btn{width:28px;height:28px;padding:0;border-radius:7px;background:transparent;color:var(--muted)}
+  button.icon-btn:hover:not(:disabled){background:var(--btn-soft-bg);color:var(--text-strong)}
+  button.pill-btn{padding:4px 10px;border-radius:999px;font-size:11.5px;white-space:nowrap}
+  button.pill-btn.session-on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  button.pill-btn.session-on:hover:not(:disabled){filter:brightness(1.06)}
+
+  /* ── Apple 弹性开关（纯 transform 合成）── */
+  .switch{position:relative;display:inline-flex;align-items:center;width:40px;height:23px;padding:0;border-radius:999px;background:var(--switch-off);border:0;cursor:pointer;transition:background-color .18s ease-out;flex:0 0 auto}
+  .switch:hover:not(:disabled){background:var(--switch-off)}
+  .switch.on,.switch.on:hover:not(:disabled){background:var(--switch-on)}
+  .switch::after{content:'';position:absolute;left:2.5px;top:2.5px;width:18px;height:18px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .2s cubic-bezier(.34,1.35,.64,1);will-change:transform}
+  .switch.on::after{transform:translate3d(17px,0,0)}
+  .switch:active:not(:disabled){transform:none}
+  .switch:disabled{opacity:.45;cursor:not-allowed}
+
+  /* ── 主区与页签淡入（仅 transform + opacity）── */
+  main{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+  .view{display:none;flex:1 1 auto;min-height:0;contain:layout style}
+  .view.active{display:block;animation:viewIn .18s var(--spring)}
+  @keyframes viewIn{from{opacity:0;transform:translate3d(0,4px,0)}to{opacity:1;transform:none}}
+  #view-console{height:100%;background:var(--panel)}
+  #consoleFrame{width:100%;height:100%;border:0;background:var(--panel);display:block}
+  /* 注意：不能在 #view-fish 基础规则里写 display:flex（ID 选择器优先级高于 .view{display:none}） */
+  #view-fish{height:100%}
+  #view-fish.active{display:flex;flex-direction:column}
+  .fish-bar{flex:none;display:flex;align-items:center;gap:10px;padding:8px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .fish-title{font-weight:600;font-size:13.5px;color:var(--text-strong)}
+  .fish-meta{font-size:12px;color:var(--muted)}
+  .fish-link{font-size:12px;color:var(--accent);text-decoration:none;padding:4px 10px;border-radius:7px;background:var(--btn-soft-bg);font-weight:500}
+  .fish-link:hover{background:var(--btn-soft-hover)}
+  .fish-stage{position:relative;flex:1;display:flex;min-height:0}
+  #fishFrame{flex:1;width:100%;border:0;background:#070708;display:block}
+  .fish-down{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:var(--fish-down-bg);z-index:5;font-size:14px;color:var(--text)}
+
+  /* ── 服务页（Apple Notes 同款双栏架构：左侧控制栏 + 右侧双列分组画布）── */
+  #view-services.active{display:flex}
+  .svc-layout{display:flex;flex:1;min-height:0;width:100%}
+  .svc-rail{width:280px;flex:none;background:var(--shell);border-right:1px solid var(--line);padding:18px 16px 20px;display:flex;flex-direction:column;gap:14px;overflow:auto;contain:layout style}
+  .rail-card{background:var(--panel);border-radius:12px;padding:15px;box-shadow:var(--shadow-card)}
+  .rail-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;margin-bottom:4px}
+  .rail-title{font-size:15px;font-weight:600;color:var(--text-strong);letter-spacing:-.1px}
+  .rail-meta{font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:12px}
+  .rail-acts{display:flex;gap:6px}
+  .rail-acts button{flex:1}
+
+  .rail-sec-title{font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:10px;letter-spacing:.2px}
+  .stat-num{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  .stat-big{font-size:22px;font-weight:600;color:var(--text-strong);font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+  .stat-sub{font-size:11.5px;color:var(--muted)}
+  .meter{height:5px;border-radius:999px;background:var(--panel2);overflow:hidden;margin-bottom:12px}
+  .meter-fill{height:100%;width:100%;border-radius:999px;background:var(--ok);transform-origin:left center;transform:scaleX(0);transition:transform .24s var(--spring);will-change:transform}
+
+  .rail-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line-subtle)}
+  .rail-row-label{font-size:13px;font-weight:500;color:var(--text-strong)}
+  .rail-row-sub{font-size:11.5px;color:var(--muted);margin-top:1px}
+  .rail-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .rail-sec-badge{font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--btn-soft-bg);color:var(--muted);white-space:nowrap}
+  .rail-sec-badge.cli{background:var(--ok-ring);color:var(--ok-text)}
+  .rail-sec-badge.warn{background:var(--warn-bg);color:var(--warn-fg)}
+  .model-list{display:flex;flex-direction:column}
+  .model-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:5.5px 0;border-top:1px solid var(--line-subtle);font-size:11.5px}
+  .model-row:first-child{border-top:0;padding-top:2px}
+  .model-row:last-child{padding-bottom:0}
+  .model-k{color:var(--muted);white-space:nowrap;flex:0 0 auto}
+  .model-v{color:var(--text-strong);font-weight:500;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:11px}
+  .model-v.dim{color:var(--muted);font-weight:400}
+  .model-v.warn{color:var(--warn-fg)}
+  .model-v.ok{color:var(--ok-text)}
+  .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:4px}
+  .rail-sync-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px;min-width:0}
+  .rail-ver{font-size:11px;color:var(--muted-soft);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .rail-sync{font-size:11.5px;color:var(--muted-soft);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
+
+  .svc-canvas{flex:1;min-width:0;overflow:auto;background:var(--panel);padding:22px 26px 36px;contain:layout style}
+  .svc-canvas-inner{max-width:920px;margin:0 auto}
+
+  details.svc-group{margin-bottom:22px}
+  details.svc-group summary{list-style:none;display:flex;align-items:center;gap:6px;padding:0 2px 10px;cursor:pointer;user-select:none;color:var(--muted);font-size:12.5px;font-weight:600}
+  details.svc-group summary::-webkit-details-marker{display:none}
+  details.svc-group summary .chev{width:13px;height:13px;color:var(--muted-soft);transition:transform .16s var(--spring);flex:none}
+  details.svc-group[open] summary .chev{transform:rotate(90deg)}
+  details.svc-group summary .g-stat{margin-left:auto;font-weight:500;font-size:11.5px;color:var(--muted-soft);font-variant-numeric:tabular-nums}
+  details.svc-group summary .g-stat.warn{color:var(--warn)}
+  details.svc-group summary:hover{color:var(--text-strong)}
+
+  .svc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .svc-row{display:flex;align-items:center;gap:12px;padding:13px 15px;border-radius:11px;background:var(--tile);border:1px solid var(--line-subtle);transition:background-color .14s ease-out,border-color .14s ease-out,transform .16s var(--spring);cursor:grab}
+  .svc-row:hover{background:var(--tile-hover);border-color:var(--line);transform:translate3d(0,-1px,0)}
+  .svc-row.dragging{opacity:.45}
+  .svc-row.drag-over{outline:2px dashed var(--accent);outline-offset:-2px}
+  .svc-main{flex:1;min-width:0}
+  .svc-top{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+  .svc-name{font-weight:600;font-size:13.5px;color:var(--text-strong)}
+  .svc-port{color:var(--muted-soft);font-size:11.5px;font-variant-numeric:tabular-nums}
+  .svc-desc{color:var(--muted);font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .svc-acts{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+  .svc-busy{font-size:11.5px;color:var(--muted)}
+
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--idle);flex:0 0 auto;transition:background-color .18s ease-out,box-shadow .18s ease-out}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px var(--ok-ring)}
+  .dot.err{background:var(--err)}
+  .dot.idle{background:var(--idle)}
+
+  /* ── 文档页（与服务页完全对称的双栏结构）── */
+  .docs-wrap{display:flex;height:100%;background:var(--panel)}
+  .docs-tree{width:280px;flex:none;display:flex;flex-direction:column;background:var(--shell);border-right:1px solid var(--line);font-size:13px;contain:layout style}
+  .docs-side-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 8px;flex:none}
+  .docs-side-title{font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.2px}
+  .docs-check{padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:500;background:var(--btn-soft-bg);color:var(--text);border:0}
+  .docs-check:hover:not(:disabled){background:var(--btn-soft-hover)}
+  .docs-check-result{font-size:11.5px;line-height:1.5;padding:0 14px;flex:none}
+  .docs-check-result:not(:empty){padding-bottom:8px}
+  .docs-check-result .ok{color:var(--ok-text);display:block;padding:2px 2px}
+  .docs-check-result .warn{color:var(--warn);display:block;padding:2px 2px}
+  .docs-check-result .item{padding:4px 7px;border-radius:6px;background:var(--warn-bg);margin-bottom:4px}
+  .docs-check-result .item b{color:var(--warn-fg)}
+  .docs-check-result .item.info{background:var(--panel2)}
+  .docs-check-result .item.info b{color:var(--text)}
+  #docsTree{flex:1;overflow:auto;padding:2px 10px 20px}
+
+  details.doc-folder{margin-top:3px}
+  details.doc-folder summary{list-style:none;display:flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600;user-select:none}
+  details.doc-folder summary::-webkit-details-marker{display:none}
+  details.doc-folder summary .chev{width:11px;height:11px;color:var(--muted-soft);transition:transform .14s var(--spring);flex:none}
+  details.doc-folder[open] summary .chev{transform:rotate(90deg)}
+  details.doc-folder summary:hover{background:var(--hover);color:var(--text-strong)}
+  .doc-folder-kids{padding-left:10px}
+  #docsTree .doc{display:flex;width:100%;text-align:left;border:0;background:none;padding:6px 10px;border-radius:7px;cursor:pointer;color:var(--text);font:inherit;font-size:13px;font-weight:400;line-height:1.38;gap:6px;align-items:baseline;justify-content:flex-start}
+  #docsTree .doc:hover{background:var(--hover)}
+  #docsTree .doc.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  #docsTree .doc .sz{margin-left:auto;color:var(--muted-soft);font-size:10.5px;font-weight:400;flex:none}
+
+  .docs-body{flex:1;overflow:auto;background:var(--panel);padding:34px 42px 72px;line-height:1.8;font-size:14.5px;color:var(--text);contain:layout style}
+  .docs-prose{max-width:740px;margin:0 auto}
+  .docs-empty{color:var(--muted-soft);text-align:center;padding-top:90px;font-size:14px}
+  .docs-body h1{font-size:24px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line);color:var(--text-strong);letter-spacing:-.2px}
+  .docs-body h2{font-size:18px;margin:30px 0 12px;color:var(--text-strong);letter-spacing:-.1px}
+  .docs-body h3{font-size:15.5px;margin:22px 0 8px;color:var(--text-strong)}
+  .docs-body h4{font-size:14px;margin:16px 0 6px;color:var(--muted)}
+  .docs-body code{background:var(--code-bg);padding:2px 6px;border-radius:5px;font-size:12.5px;color:var(--code-fg);font-family:var(--font-mono)}
+  .docs-body pre{background:var(--pre-bg);color:var(--pre-fg);border:1px solid var(--line);padding:14px 16px;border-radius:10px;overflow:auto;font-size:12.5px;line-height:1.6;font-family:var(--font-mono)}
+  .docs-body pre code{background:none;padding:0;color:inherit}
+  .docs-body table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13px}
+  .docs-body th,.docs-body td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  .docs-body th{font-weight:600;color:var(--text-strong);border-bottom:1px solid var(--line-strong)}
+  .docs-body blockquote{margin:16px 0;padding:4px 14px;border-left:2.5px solid var(--accent);color:var(--muted)}
+  .docs-body ul,.docs-body ol{margin:10px 0;padding-left:22px}
+  .docs-body li{margin:5px 0}
+  .docs-body a{color:var(--accent);text-decoration:none}
+  .docs-body a:hover{text-decoration:underline}
+  .docs-body hr{border:0;border-top:1px solid var(--line);margin:26px 0}
+  .docs-body .doc-head{color:var(--muted-soft);font-size:12px;margin-bottom:12px}
+
+  /* ── 弹层与语义确认 Modal（进场 200ms Ease Out，离场更快 130ms）── */
+  .picker-mask{position:fixed;inset:0;background:var(--mask);display:flex;align-items:center;justify-content:center;z-index:99;animation:maskIn .16s ease-out both}
+  .picker-mask.closing{animation:maskOut .13s ease-in forwards;pointer-events:none}
+  @keyframes maskIn{from{opacity:0}to{opacity:1}}
+  @keyframes maskOut{from{opacity:1}to{opacity:0}}
+  .picker{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;min-width:360px;max-width:540px;max-height:74vh;overflow:auto;box-shadow:var(--shadow-pop);animation:popIn .2s var(--spring) both;will-change:transform,opacity}
+  .picker-mask.closing .picker{animation:popOut .13s ease-in forwards}
+  @keyframes popIn{from{opacity:0;transform:scale3d(.95,.95,1) translate3d(0,4px,0)}to{opacity:1;transform:none}}
+  @keyframes popOut{from{opacity:1;transform:none}to{opacity:0;transform:scale3d(.96,.96,1) translate3d(0,3px,0)}}
+  .picker-title{font-size:15px;font-weight:600;color:var(--text-strong);margin-bottom:14px}
+  .picker-item{display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--tile);margin-bottom:8px;cursor:pointer;font:inherit}
+  .picker-item:hover{background:var(--tile-hover);border-color:var(--accent-border)}
+  .picker-item b{display:block;font-size:13.5px;color:var(--text-strong);margin-bottom:2px}
+  .picker-item span{display:block;font-size:11.5px;color:var(--muted);word-break:break-all}
+  .picker-cancel{width:100%;padding:8px;border:0;background:var(--btn-soft-bg);border-radius:8px;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
+  .picker-cancel:hover{background:var(--btn-soft-hover);color:var(--text-strong)}
+
+  /* 居中语义确认 Modal */
+  .confirm-box{width:380px;max-width:92vw;min-width:0;padding:22px}
+  .confirm-title{font-size:15.5px;font-weight:600;color:var(--text-strong);margin:0 0 8px}
+  .confirm-desc{font-size:13px;line-height:1.58;color:var(--muted);margin:0 0 18px}
+  .confirm-acts{display:flex;justify-content:flex-end;gap:8px}
+  .confirm-acts button{min-width:86px;padding:7px 14px;border-radius:8px;font-size:13px}
+  .confirm-acts button.danger-solid{background:var(--err);color:#FFFFFF}
+  .confirm-acts button.danger-solid:hover{background:var(--err-text);color:#FFFFFF}
+
+  .gc-box{min-width:460px}
+  .gc-list{max-height:220px;overflow:auto;margin-bottom:12px}
+  .gc-item{position:relative;display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;margin-bottom:6px;background:var(--tile)}
+  .gc-info{flex:1;min-width:0}
+  .gc-info b{display:block;font-size:13px;color:var(--text-strong);margin-bottom:2px}
+  .gc-info span{display:block;font-size:11px;color:var(--muted);word-break:break-all}
+  .gc-del{padding:4px 9px;font-size:12px;background:var(--danger-bg);color:var(--danger-fg);border-radius:6px;cursor:pointer;flex:none}
+  .gc-del:hover{background:var(--danger-hover)}
+  /* 就近气泡确认 Popconfirm */
+  .popconfirm{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line-strong);box-shadow:var(--shadow-card);animation:popIn .16s var(--spring) both;flex:none}
+  .popconfirm span{font-size:12px;color:var(--text-strong);white-space:nowrap}
+  .popconfirm button{padding:3px 9px;font-size:11.5px;border-radius:6px}
+  .popconfirm button.pc-del{background:var(--err);color:#fff}
+  .popconfirm button.pc-del:hover{background:var(--err-text)}
+  .gc-empty{color:var(--muted);font-size:12.5px;padding:12px 4px}
+  .gc-form{border-top:1px solid var(--line);padding-top:12px;margin-bottom:10px}
+  .gc-form input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);background:var(--tile);color:var(--text);border-radius:8px;font:inherit;font-size:12.5px;margin-bottom:8px}
+  .gc-form input:focus{outline:none;border-color:var(--accent)}
+  .gc-row{display:flex;gap:8px}
+  .gc-row input{flex:1;min-width:0}
+  .gc-row button{padding:8px 14px;background:var(--btn-soft-bg);color:var(--text);border-radius:8px;font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+  .gc-row button:hover{background:var(--btn-soft-hover)}
+  .gc-primary{width:100%;padding:8px;border:0;background:var(--btn-primary-bg);color:var(--btn-primary-fg);border-radius:8px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}
+  .gc-primary:hover{background:var(--btn-primary-hover)}
+
+  /* ── Antigravity CLI 可视化额度弹窗 ── */
+  .quota-box{width:540px;max-width:94vw;min-width:0}
+  .quota-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .quota-head-acts{display:flex;align-items:center;gap:6px;flex:none}
+  .head-hint{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);padding:2px 7px;border-radius:7px;border:1px dashed var(--line);user-select:none;white-space:nowrap}
+  .kbd-hint{font-family:var(--font-mono);font-size:10.5px;padding:1px 5px;border-radius:5px;background:var(--btn-soft-bg);color:var(--muted);line-height:1.2}
+  .quota-account{font-size:12px;color:var(--muted);line-height:1.55;word-break:break-all}
+  .quota-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--ok-ring);color:var(--ok-text);vertical-align:middle;margin-left:6px}
+  .quota-badge.dim{background:var(--btn-soft-bg);color:var(--muted)}
+  .quota-card{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:12px 13px;margin-bottom:10px}
+  .quota-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+  .quota-card-title{font-size:13.5px;font-weight:600;color:var(--text-strong)}
+  .quota-models{font-size:11.5px;color:var(--muted);line-height:1.45;margin-bottom:8px}
+  .quota-metric{margin-top:8px}
+  .quota-metric-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:4px}
+  .quota-metric-name{color:var(--text);font-weight:500}
+  .quota-metric-val{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text-strong)}
+  .quota-metric-sub{font-size:11px;color:var(--muted);margin-left:6px;font-weight:400}
+  .quota-bar{height:7px;border-radius:999px;background:var(--panel2);overflow:hidden}
+  .quota-bar-fill{height:100%;border-radius:999px;background:var(--ok);transition:width .28s var(--spring)}
+  .quota-bar-fill.mid{background:var(--warn)}
+  .quota-bar-fill.low{background:var(--err)}
+  .quota-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+  .quota-stat{background:var(--tile);border:1px solid var(--line-subtle);border-radius:8px;padding:8px 10px}
+  .quota-stat b{display:block;font-size:13px;color:var(--text-strong);font-variant-numeric:tabular-nums}
+  .quota-stat span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .quota-raw{margin-top:8px;font-size:11.5px;color:var(--muted)}
+  .quota-raw summary{cursor:pointer;user-select:none}
+  .quota-raw pre{margin:6px 0 0;padding:9px 10px;border-radius:8px;background:var(--shell);border:1px solid var(--line-subtle);max-height:170px;overflow:auto;white-space:pre-wrap;font-family:var(--font-mono);font-size:11px;line-height:1.45;color:var(--text)}
+  .quota-loading{padding:26px 12px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
+  .quota-err{padding:13px 14px;border-radius:10px;background:var(--danger-bg);color:var(--danger-fg);font-size:12.5px;line-height:1.6}
+  .quota-tip{margin-top:10px;padding:9px 11px;border-radius:9px;background:var(--panel2);border:1px solid var(--line-subtle);font-size:11.5px;line-height:1.55;color:var(--muted)}
+  .quota-tip code{font-family:var(--font-mono);padding:1px 5px;border-radius:4px;background:var(--code-bg);color:var(--text-strong)}
+  .diag-list{display:flex;flex-direction:column;gap:8px}
+  .diag-item{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .diag-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .diag-name{font-size:13px;font-weight:600;color:var(--text-strong)}
+  .diag-detail{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+  .diag-fix{font-size:11.5px;color:var(--warn-fg);background:var(--warn-bg);padding:5px 8px;border-radius:6px;margin-top:6px;line-height:1.45}
+  .diag-pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .diag-pill.pass{background:var(--ok-ring);color:var(--ok-text)}
+  .diag-pill.warn{background:var(--warn-bg);color:var(--warn-fg)}
+  .diag-pill.fail{background:var(--danger-bg);color:var(--danger-fg)}
+  .diag-textarea{width:100%;height:260px;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--shell);color:var(--text);font-family:var(--font-mono);font-size:11px;line-height:1.45;resize:vertical}
+
+  /* ── 轻提示 Toast（纯 transform + opacity）── */
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate3d(-50%,8px,0);background:var(--toast-bg);color:var(--toast-fg);padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .16s ease-out,transform .2s var(--spring);will-change:transform,opacity;box-shadow:var(--shadow-pop);z-index:120}
+  .toast.show{opacity:1;transform:translate3d(-50%,0,0)}
+  .toast.err{background:var(--err);color:#fff}
+
+  /* ── 响应式断点 ── */
+  @media (max-width: 980px){
+    .svc-grid{grid-template-columns:1fr}
+    .head-hint,.kbd-hint{display:none}
+  }
+  @media (max-width: 720px){
+    header{padding:0 10px;gap:6px}
+    header .sub,#openBrowser,.head-hint,.kbd-hint{display:none}
+    .tab{min-width:54px;padding:4px 6px;font-size:12px}
+    .tab-pill{width:54px}
+    .svc-layout{flex-direction:column;overflow:auto}
+    .svc-rail{width:100%;border-right:0;border-bottom:1px solid var(--line);overflow:visible}
+    .svc-canvas{overflow:visible;padding:16px 14px 36px}
+    .docs-wrap{flex-direction:column;overflow:auto}
+    .docs-tree{width:100%;max-height:36vh;border-right:0;border-bottom:1px solid var(--line)}
+    .docs-body{padding:18px 16px 48px;overflow:visible}
+    .picker,.gc-box{min-width:0;width:92vw;max-width:none}
+    .toast{left:14px;right:14px;transform:translate3d(0,8px,0);border-radius:10px;text-align:center}
+    .toast.show{transform:translate3d(0,0,0)}
+  }
+  @media (max-width: 520px){
+    .svc-row[data-id="game"]{flex-wrap:wrap}
+    .svc-row[data-id="game"] .svc-acts{width:100%;justify-content:flex-end}
+  }
+
+  /* ── 尊重系统「减少动态效果」设置 ── */
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+      scroll-behavior:auto !important;
+    }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <img src="/icon.png?v=catb1" alt="" style="width:24px;height:24px;border-radius:6px;display:block;flex:none;">
+    <span class="dot" id="headDot"></span>
+    <h1 title="TealBridge（青桥）开源 AI QQ 桥接客户端">TealBridge</h1>
+    <span class="sub" id="headSub">正在读取…</span>
+  </div>
+  <div class="tabs" id="tabBar">
+    <div class="tab-pill" id="tabPill"></div>
+    <button class="tab active" data-tab="services">服务</button>
+    <button class="tab" data-tab="console">控制台</button>
+    <button class="tab" data-tab="docs">文档</button>
+  </div>
+  <div class="head-acts">
+    <button id="headUpdatePill" class="pill-btn session-on" type="button" hidden title="发现上游新版本，点击查看详情或无损升级">发现新版本</button>
+    <button id="themeToggle" class="ghost" type="button" title="切换深色 / 浅色主题">深色</button>
+    <button id="openBrowser" class="ghost" title="在默认浏览器中打开控制台">浏览器打开</button>
+    <button id="refreshBtn" class="icon-btn" type="button" title="仅刷新内部运行状态与内嵌页（如需重载客户端界面请按 Ctrl+F5）" aria-label="刷新内部状态">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
+    </button>
+    <span class="head-hint" title="更新客户端界面或重载外壳请按 Ctrl+F5（左侧 ↻ 仅刷新内部状态）">强刷客户端 <kbd class="kbd-hint">Ctrl+F5</kbd></span>
+  </div>
+</header>
+
+<main>
+  <section class="view active" id="view-services">
+    <div class="svc-layout">
+      <aside class="svc-rail">
+        <div class="rail-card">
+          <div class="rail-head">
+            <span class="dot" id="bridgeDot"></span>
+            <span class="rail-title" style="white-space:nowrap">TealBridge 主进程</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px;justify-content:flex-start">
+            <button id="bridgeQuotaBtn" class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="免密查看当前 Antigravity CLI 账号官方剩余额度与 AI 积分">查额度</button>
+            <button id="bridgeIsoBtn" class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="配置 Windows 独立本地账户后台隔离，防止个人 Antigravity 登录覆盖小号">账户隔离</button>
+          </div>
+          <div class="rail-meta" id="bridgeMeta">—</div>
+          <div id="railBotRow" style="display:none;margin:-4px 0 11px;padding:7px 10px;border-radius:8px;background:var(--panel2);font-size:12px;line-height:1.4">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <span style="color:var(--muted);font-size:11px">当前机器人</span>
+              <span id="railBotId" style="color:var(--muted);font-family:var(--font-mono);font-size:11px"></span>
+            </div>
+            <div id="railBotName" style="color:var(--text-strong);font-weight:600;margin-top:2px;word-break:break-word"></div>
+          </div>
+          <div class="rail-acts">
+            <button id="bridgeStart" class="primary pill-btn">启动</button>
+            <button id="bridgeRestart" class="pill-btn">重启</button>
+            <button id="bridgeStop" class="danger pill-btn">关闭</button>
+          </div>
+        </div>
+
+        <div class="rail-card">
+          <div class="rail-sec-title">运行概览</div>
+          <div class="stat-num">
+            <span class="stat-big" id="statRatio">— / —</span>
+            <span class="stat-sub" id="statLabel">正在读取</span>
+          </div>
+          <div class="meter"><div class="meter-fill" id="statMeter"></div></div>
+
+          <div class="rail-row">
+            <div>
+              <div class="rail-row-label">服务看护</div>
+              <div class="rail-row-sub" id="autoProgress">掉线自动拉起</div>
+            </div>
+            <button id="autoState" class="switch on" role="switch" aria-checked="true" title="打开后：服务异常掉线会自动拉起；手动关闭的不补。"></button>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-subtle)">
+            <button id="envCheckBtn" class="pill-btn" style="flex:1;padding:5px 8px;font-size:11.5px" title="一键检查代理、QQ网关、CLI登录态、隔离权限与常用工具">环境体检</button>
+            <button id="copyDiagBtn" class="pill-btn" style="flex:1;padding:5px 8px;font-size:11.5px" title="一键生成并复制已过滤密钥/路径的脱敏排障摘要">复制诊断</button>
+          </div>
+        </div>
+
+        <div class="rail-card" id="modelOverviewCard">
+          <div class="rail-sec-head">
+            <span class="rail-sec-title" style="margin-bottom:0">各模块使用模型</span>
+            <span class="rail-sec-badge" id="modelModeBadge">读取中</span>
+          </div>
+          <div class="model-list" id="modelOverviewList">
+            <div class="model-row"><span class="model-k">正在同步</span><span class="model-v dim">—</span></div>
+          </div>
+        </div>
+
+        <div class="rail-foot">
+          <div style="display:flex;gap:6px">
+            <button id="checkUpdateBtn" class="pill-btn" type="button" style="flex:1" title="检查 GitHub 仓库或镜像是否有新版代码">检查更新</button>
+            <button id="stopAll" class="danger pill-btn" type="button" style="flex:1">全部停止</button>
+          </div>
+          <div class="rail-sync-row">
+            <span class="rail-ver" id="clientVersionTag">版本号 V1.0</span>
+            <span class="rail-sync" id="footInfo">—</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="svc-canvas">
+        <div class="svc-canvas-inner">
+          <div id="updateBanner" hidden style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:12px 15px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--accent-border);">
+            <div style="min-width:0">
+              <div id="updateBannerTitle" style="font-size:13px;font-weight:600;color:var(--text-strong)">发现上游新版本</div>
+              <div id="updateBannerSub" style="font-size:12px;color:var(--muted);margin-top:2px;word-break:break-word"></div>
+            </div>
+            <div style="display:flex;gap:6px;flex:none">
+              <button id="updateApplyBtn" class="primary pill-btn" type="button">立即无损更新</button>
+              <button id="updateDismissBtn" class="pill-btn" type="button">暂不提示</button>
+            </div>
+          </div>
+          <details class="svc-group" id="grp-ondemand" open>
+            <summary>
+              <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+              <span>常用与按需</span>
+              <span class="g-stat" id="stat-ondemand">—</span>
+            </summary>
+            <div class="svc-grid" id="list-ondemand"></div>
+          </details>
+
+          <details class="svc-group" id="grp-core" open>
+            <summary>
+              <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+              <span>核心底座（自动看护）</span>
+              <span class="g-stat" id="stat-core">—</span>
+            </summary>
+            <div class="svc-grid" id="list-core"></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-console">
+    <iframe id="consoleFrame" title="控制台"></iframe>
+  </section>
+
+  <section class="view" id="view-docs">
+    <div class="docs-wrap">
+      <aside class="docs-tree">
+        <div class="docs-side-head">
+          <span class="docs-side-title">项目文档</span>
+          <button id="docsCheckBtn" class="docs-check">检查同步</button>
+        </div>
+        <div id="docsCheckResult" class="docs-check-result"></div>
+        <div id="docsTree">正在读取…</div>
+      </aside>
+      <article class="docs-body" id="docsBody">
+        <div class="docs-empty">左边选一份文档</div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = { data: null, busy: new Set(), tab: 'services', consoleLoaded: false, fishLoaded: false, docsLoaded: false };
+const $ = (id) => document.getElementById(id);
+const API = '/client/api';
+const __CLIENT_TOKEN__ = '__TB_CLIENT_TOKEN__';
+if (__CLIENT_TOKEN__ && !__CLIENT_TOKEN__.startsWith('__TB_')) {
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (urlStr.startsWith('/client/api/') || urlStr.includes('/client/api/')) {
+      const nextInit = { ...(init || {}) };
+      const hdrs = new Headers(nextInit.headers || (typeof input !== 'string' && input?.headers) || undefined);
+      hdrs.set('x-client-token', __CLIENT_TOKEN__);
+      nextInit.headers = hdrs;
+      return _origFetch(input, nextInit);
+    }
+    return _origFetch(input, init);
+  };
+}
+
+function toast(msg, isErr) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 3600);
+}
+
+// ── 顶部页签滑动指示器（等宽标签 + 纯 translate3d 合成）──────────────────
+function syncTabPill() {
+  const bar = $('tabBar');
+  const pill = $('tabPill');
+  const active = bar && bar.querySelector('.tab.active');
+  if (!bar || !pill || !active) return;
+  const w = active.offsetWidth;
+  if (pill._w !== w) {
+    pill._w = w;
+    pill.style.width = w + 'px';
+  }
+  pill.style.transform = `translate3d(${active.offsetLeft}px,0,0)`;
+}
+window.addEventListener('resize', () => { const p = $('tabPill'); if (p) p._w = 0; syncTabPill(); });
+requestAnimationFrame(syncTabPill);
+
+// ── 折叠状态记忆 ──────────────────────────────────────────────────────────
+function bindGroupFold(id, storageKey, defaultOpen) {
+  const el = $(id);
+  if (!el) return;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    el.open = saved === null ? defaultOpen : saved === '1';
+  } catch { el.open = defaultOpen; }
+  el.addEventListener('toggle', () => {
+    try { localStorage.setItem(storageKey, el.open ? '1' : '0'); } catch {}
+  });
+}
+bindGroupFold('grp-ondemand', 'tq.grp.ondemand', true);
+bindGroupFold('grp-core', 'tq.grp.core.v2', true);
+
+// ── 拖拽排序（支持单列与双列网格）────────────────────────────────────────
+const ORDER_KEY = 'tq.cardOrder';
+let cardOrder = [];
+try { cardOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]') || []; } catch { cardOrder = []; }
+
+function sortCards(list) {
+  const rank = (id) => { const i = cardOrder.indexOf(id); return i === -1 ? 999 : i; };
+  return list.slice().sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+function bindDrag(container) {
+  for (const row of container.querySelectorAll('.svc-row')) {
+    if (row.dataset.dragBound === '1') continue;
+    row.dataset.dragBound = '1';
+    row.draggable = true;
+    row.addEventListener('dragstart', (ev) => {
+      row.classList.add('dragging');
+      ev.dataTransfer.effectAllowed = 'move';
+      try { ev.dataTransfer.setData('text/plain', row.dataset.id); } catch {}
+    });
+    row.addEventListener('dragend', () => {
+      row.classList.remove('dragging');
+      for (const c of document.querySelectorAll('.svc-row')) c.classList.remove('drag-over');
+    });
+    row.addEventListener('dragover', (ev) => { ev.preventDefault(); row.classList.add('drag-over'); });
+    row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+    row.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      row.classList.remove('drag-over');
+      const dragged = container.querySelector('.svc-row.dragging');
+      if (!dragged || dragged === row) return;
+      const kids = [...container.children];
+      const after = kids.indexOf(dragged) < kids.indexOf(row);
+      row.parentNode.insertBefore(dragged, after ? row.nextSibling : row);
+      cardOrder = [...document.querySelectorAll('.svc-row')].map((c) => c.dataset.id);
+      try { localStorage.setItem(ORDER_KEY, JSON.stringify(cardOrder)); } catch {}
+    });
+  }
+}
+
+const ON_DEMAND_IDS = new Set(['game', 'draw', 'sing', 'pet']);
+const CHEVRON_SVG = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>';
+const RESTART_SVG = '<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>';
+
+function dotClass(svc) { return svc && svc.up && !svc.sleep ? 'ok' : 'idle'; }
+
+function rowHtml(svc) {
+  const isGame = svc.id === 'game';
+  return `
+    <div class="svc-row" data-id="${svc.id}">
+      <span class="dot ${dotClass(svc)}" data-dot></span>
+      <div class="svc-main">
+        <div class="svc-top">
+          <span class="svc-name">${svc.name}</span>
+          <span class="svc-port" data-port>${svc.port ? svc.port : ''}</span>
+        </div>
+        <div class="svc-desc">${svc.desc || ''}</div>
+      </div>
+      <div class="svc-acts">
+        <span class="svc-busy" data-busy hidden>处理中…</span>
+        ${isGame
+          ? `<button data-act="config" class="pill-btn" title="管理启动项">配置</button>
+             <button data-act="start" class="pill-btn" ${svc.canStart ? '' : 'disabled'}>启动…</button>
+             <button data-act="session" class="pill-btn" title="开启或结束宝可梦游戏时段">▶ 开时段</button>`
+          : `<button data-act="restart" class="icon-btn" title="重启 ${svc.name}" aria-label="重启 ${svc.name}">${RESTART_SVG}</button>
+             <button data-act="toggle" class="switch" role="switch" aria-checked="false" aria-label="开关 ${svc.name}"></button>`}
+      </div>
+    </div>`;
+}
+
+function updateGroupRows(container, list, bridgeLive) {
+  const keys = list.map((s) => s.id).join(',');
+  if (container.dataset.keys !== keys) {
+    container.dataset.keys = keys;
+    container.innerHTML = list.map(rowHtml).join('');
+  }
+  bindDrag(container);
+  for (const svc of list) {
+    const row = container.querySelector(`.svc-row[data-id="${svc.id}"]`);
+    if (!row) continue;
+    const busy = state.busy.has(svc.id);
+    const active = Boolean(svc.up && !svc.sleep);
+    row.querySelector('[data-dot]').className = 'dot ' + dotClass(svc);
+    const descEl = row.querySelector('.svc-desc');
+    if (descEl && descEl.textContent !== (svc.desc || '')) {
+      descEl.textContent = svc.desc || '';
+      descEl.title = svc.desc || '';
+    }
+    const portEl = row.querySelector('[data-port]');
+    if (svc.id === 'game') {
+      const pidTxt = svc.pids.length ? ` · ${svc.pids[0]}` : '';
+      const sessTxt = svc.sessionActive ? ' · 时段中' : '';
+      portEl.textContent = (svc.port ? String(svc.port) : '') + pidTxt + sessTxt;
+    } else {
+      portEl.textContent = svc.sleep
+        ? '💤 省显存'
+        : (svc.port ? String(svc.port) + (svc.pids.length ? ` · ${svc.pids.slice(0, 2).join(',')}` : '') : (svc.pids.length ? `PID ${svc.pids[0]}` : ''));
+    }
+    portEl.title = svc.sleep ? '空闲自动关闭以释放显存，下次用到会自动拉起' : '';
+
+    const busyEl = row.querySelector('[data-busy]');
+    if (busyEl) busyEl.hidden = !busy;
+
+    const cfgBtn = row.querySelector('button[data-act="config"]');
+    if (cfgBtn) cfgBtn.disabled = busy;
+    const startBtn = row.querySelector('button[data-act="start"]');
+    if (startBtn) {
+      startBtn.disabled = busy || !svc.canStart;
+      startBtn.className = 'pill-btn' + (svc.pids.length || svc.up ? '' : ' primary');
+    }
+    const sessBtn = row.querySelector('button[data-act="session"]');
+    if (sessBtn) {
+      const sessOn = Boolean(svc.sessionActive);
+      const canSess = !busy && Boolean(bridgeLive) && svc.sessionEnabled !== false;
+      sessBtn.disabled = !canSess;
+      sessBtn.dataset.next = sessOn ? 'stop' : 'start';
+      sessBtn.textContent = sessOn ? '⏹ 收工' : '▶ 开时段';
+      sessBtn.className = 'pill-btn' + (sessOn ? ' session-on' : (svc.up ? ' primary' : ''));
+      sessBtn.title = !bridgeLive
+        ? '需要 TealBridge 主进程（3100）在线'
+        : (svc.sessionEnabled === false
+          ? '未在 config.json 启用宝可梦心跳'
+          : (sessOn ? '结束游戏时段（回合末自动快照存档）' : '开启游戏时段，心跳按回合唤醒她'));
+    }
+    const restartBtn = row.querySelector('button[data-act="restart"]');
+    if (restartBtn) {
+      restartBtn.hidden = !active;
+      restartBtn.disabled = busy || !svc.canStart;
+    }
+    const sw = row.querySelector('button[data-act="toggle"]');
+    if (sw) {
+      sw.classList.toggle('on', active);
+      sw.setAttribute('aria-checked', String(active));
+      sw.dataset.next = active ? 'stop' : 'start';
+      sw.title = active ? `关闭 ${svc.name}` : `启动 ${svc.name}`;
+      sw.disabled = busy || (active ? !svc.canStop : !svc.canStart);
+    }
+  }
+}
+
+function renderModuleModels(models) {
+  const badgeEl = $('modelModeBadge');
+  const listEl = $('modelOverviewList');
+  if (!badgeEl || !listEl) return;
+  if (!models || !Array.isArray(models.items)) {
+    badgeEl.textContent = '未知';
+    badgeEl.className = 'rail-sec-badge';
+    listEl.innerHTML = '<div class="model-row"><span class="model-k">暂无数据</span><span class="model-v dim">—</span></div>';
+    return;
+  }
+  badgeEl.textContent = models.badge || '纯 CLI 主控';
+  badgeEl.className = 'rail-sec-badge' + (models.badgeTone ? ' ' + models.badgeTone : '');
+  listEl.innerHTML = models.items.map((item) => {
+    const cls = 'model-v' + (item.tone ? ' ' + item.tone : '');
+    const title = item.detail ? ` title="${esc(item.detail)}"` : '';
+    return `<div class="model-row"${title}><span class="model-k">${esc(item.label)}</span><span class="${cls}">${esc(item.value)}</span></div>`;
+  }).join('');
+}
+
+function render() {
+  const d = state.data;
+  if (!d) return;
+  if (document.querySelector('.svc-row.dragging')) return;
+
+  const sig = JSON.stringify([
+    d.services.map((s) => [s.id, s.up, s.sleep, s.pids, s.canStart, s.canStop, s.sessionActive, s.sessionEnabled, s.desc || '']),
+    [...state.busy].sort(),
+    d.consoleUrl || '',
+    d.autostart ? [d.autostart.enabled, d.autostart.running, (d.autostart.results || []).length] : null,
+    d.models || null,
+    d.isolation || null
+  ]);
+  const syncText = `最后同步 ${new Date(d.at).toLocaleTimeString('zh-CN', { hour12: false })}`;
+  if (state._lastSig === sig) {
+    if ($('footInfo').textContent !== syncText) $('footInfo').textContent = syncText;
+    syncUpdateUI(d.update || null);
+    return;
+  }
+  state._lastSig = sig;
+  renderModuleModels(d.models);
+
+  const bridge = d.services.find((s) => s.id === 'bridge');
+  const up = d.services.filter((s) => s.up).length;
+  const bridgeLive = Boolean(bridge && bridge.up);
+  const bridgeBusy = state.busy.has('bridge');
+  const iso = d.isolation || {};
+  const isoTag = iso.taskExists && iso.taskUser ? `隔离于 ${iso.taskUser} · ` : '';
+
+  $('headDot').className = 'dot ' + (bridgeLive ? 'ok' : 'err');
+  $('headSub').textContent = `${up}/${d.services.length} 在跑`;
+  const botRow = $('railBotRow');
+  const botNameEl = $('railBotName');
+  const botIdEl = $('railBotId');
+  if (botRow && botNameEl && botIdEl) {
+    const bi = d.botInfo || {};
+    const nameText = bi.name ? bi.name : (bi.role ? `角色 · ${bi.role}` : '');
+    if (nameText) {
+      botNameEl.textContent = nameText;
+      botIdEl.textContent = bi.userId ? String(bi.userId) : '';
+      botRow.style.display = 'block';
+    } else {
+      botRow.style.display = 'none';
+    }
+  }
+  $('bridgeDot').className = 'dot ' + dotClass(bridge);
+  $('bridgeMeta').textContent = bridge
+    ? (bridgeLive ? `${isoTag}在线 · 端口 3100${bridge.pids.length ? ` · PID ${bridge.pids.join(',')}` : ''}` : `${isoTag}未运行（可能是关闭状态，或刚重启）`)
+    : '—';
+  const isoBtn = $('bridgeIsoBtn');
+  if (isoBtn) isoBtn.textContent = iso.taskExists ? '隔离管理' : '账户隔离';
+  $('bridgeStart').hidden = bridgeLive;
+  $('bridgeRestart').hidden = !bridgeLive;
+  $('bridgeStop').hidden = !bridgeLive;
+  for (const id of ['bridgeStart', 'bridgeStop', 'bridgeRestart']) $(id).disabled = bridgeBusy;
+
+  $('statRatio').textContent = `${up} / ${d.services.length}`;
+  $('statLabel').textContent = bridgeLive ? '主进程在线' : '主进程离线';
+  const ratio = d.services.length ? Math.max(0, Math.min(1, up / d.services.length)) : 0;
+  $('statMeter').style.transform = `scaleX(${ratio})`;
+
+  $('openBrowser').disabled = !(bridgeLive && d.consoleUrl);
+  if (d.consoleUrl) $('openBrowser').dataset.url = d.consoleUrl;
+
+  const others = sortCards(d.services.filter((s) => s.id !== 'bridge'));
+  const onDemand = others.filter((s) => ON_DEMAND_IDS.has(s.id));
+  const core = others.filter((s) => !ON_DEMAND_IDS.has(s.id));
+  $('grp-ondemand').hidden = onDemand.length === 0;
+  updateGroupRows($('list-ondemand'), onDemand, bridgeLive);
+  updateGroupRows($('list-core'), core, bridgeLive);
+
+  const onDemandRunning = onDemand.filter((s) => (s.up && !s.sleep) || s.pids.length > 0).length;
+  $('stat-ondemand').textContent = onDemandRunning ? `${onDemandRunning}/${onDemand.length} 运行中` : '全部待命';
+  const coreUp = core.filter((s) => s.up).length;
+  const statCore = $('stat-core');
+  statCore.textContent = coreUp === core.length ? `${coreUp}/${core.length} 正常` : `${coreUp}/${core.length} 在线 · ${core.length - coreUp} 项离线`;
+  statCore.className = 'g-stat' + (coreUp < core.length ? ' warn' : '');
+
+  const a = d.autostart || {};
+  const autoOn = a.enabled !== false;
+  $('autoState').classList.toggle('on', autoOn);
+  $('autoState').setAttribute('aria-checked', String(autoOn));
+  const results = a.results || [];
+  if (!autoOn) {
+    $('autoProgress').textContent = '已暂停，掉线不自动补';
+  } else if (a.running) {
+    $('autoProgress').textContent = `拉起中（${results.length}/${a.total || 7}）…`;
+  } else if (results.length) {
+    const waiting = results.filter((r) => String(r.state || '').startsWith('后台已运行')).length;
+    const bad = results.filter((r) => r.state !== '已启动' && r.state !== '已经在跑' && !String(r.state || '').startsWith('后台已运行'));
+    $('autoProgress').textContent = bad.length ? `${bad.length} 项自启未就绪` : (waiting ? '已起后台，待 QQ 激活' : '自启全部就绪');
+  } else {
+    $('autoProgress').textContent = '掉线自动补回';
+  }
+  $('footInfo').textContent = syncText;
+  syncUpdateUI(d.update || null);
+}
+
+const UPDATE_DISMISS_KEY = 'tq.update.dismissedSha';
+const UPDATE_NOTIFIED_KEY = 'tq.update.notifiedSha';
+
+function syncUpdateUI(upd) {
+  const verEl = $('clientVersionTag');
+  const pill = $('headUpdatePill');
+  const banner = $('updateBanner');
+  if (!upd) return;
+  const local = upd.local || {};
+  if (verEl) {
+    verEl.textContent = local.displayVersion ? `版本号 V${local.displayVersion}` : '版本号 V1.0';
+  }
+  const hasUpd = Boolean(upd.hasUpdate && upd.remote);
+  const rSha = String(upd.remote?.commitSha || upd.remote?.version || '').trim();
+  const shortR = String(upd.remote?.shortSha || rSha.slice(0, 7) || upd.remote?.version || '新版');
+  if (pill) {
+    pill.hidden = !hasUpd;
+    pill.textContent = hasUpd ? `新版本 ${shortR}` : '发现新版本';
+  }
+  let dismissed = '';
+  try { dismissed = localStorage.getItem(UPDATE_DISMISS_KEY) || ''; } catch {}
+  if (banner) {
+    banner.hidden = !(hasUpd && (!rSha || dismissed !== rSha));
+    if (hasUpd) {
+      $('updateBannerTitle').textContent = `发现上游新版本（${shortR}）`;
+      const msg = String(upd.remote?.commitMessage || '').trim() || '点击右侧按钮无损升级代码（自动保留配置与记忆数据）';
+      $('updateBannerSub').textContent = msg;
+    }
+  }
+  if (hasUpd && rSha) {
+    let notified = '';
+    try { notified = localStorage.getItem(UPDATE_NOTIFIED_KEY) || ''; } catch {}
+    if (notified !== rSha) {
+      try { localStorage.setItem(UPDATE_NOTIFIED_KEY, rSha); } catch {}
+      toast(`发现 TealBridge 上游更新（${shortR}），可在客户端一键无损升级`);
+    }
+  }
+}
+
+async function applyClientUpdate(btnEl) {
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '更新中…'; }
+  try {
+    const r = await fetch(API + '/update/apply', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+    });
+    const j = await r.json();
+    if (!r.ok || !j.ok) {
+      toast('更新失败：' + (j.error || '未知错误'), true);
+      return false;
+    }
+    toast('代码已无损更新完成，即将刷新界面…');
+    try { localStorage.removeItem(UPDATE_DISMISS_KEY); } catch {}
+    setTimeout(() => location.reload(), 900);
+    return true;
+  } catch (e) {
+    toast('更新失败：' + (e.message || e), true);
+    return false;
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = '立即无损更新'; }
+  }
+}
+
+async function openUpdateModal() {
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker gc-box';
+
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.textContent = '检查与升级 TealBridge';
+  box.appendChild(title);
+
+  const card = document.createElement('div');
+  card.className = 'gc-item';
+  card.style.cssText = 'display:block;margin-bottom:12px;';
+  const mainLine = document.createElement('b');
+  mainLine.textContent = '正在向 GitHub 上游查询最新提交…';
+  const subLine = document.createElement('div');
+  subLine.style.cssText = 'font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6;word-break:break-word;';
+  card.appendChild(mainLine);
+  card.appendChild(subLine);
+  box.appendChild(card);
+
+  const acts = document.createElement('div');
+  acts.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
+  const applyBtn = document.createElement('button');
+  applyBtn.className = 'primary pill-btn';
+  applyBtn.style.cssText = 'flex:1;padding:8px;';
+  applyBtn.textContent = '立即无损更新';
+  applyBtn.hidden = true;
+  const recheckBtn = document.createElement('button');
+  recheckBtn.className = 'pill-btn';
+  recheckBtn.style.cssText = 'flex:1;padding:8px;';
+  recheckBtn.textContent = '重新检查';
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'picker-cancel';
+  closeBtn.style.cssText = 'flex:1;';
+  closeBtn.textContent = '关闭';
+  acts.appendChild(applyBtn);
+  acts.appendChild(recheckBtn);
+  acts.appendChild(closeBtn);
+  box.appendChild(acts);
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+
+  const finishClose = () => closeMask(mask);
+  closeBtn.onclick = finishClose;
+  mask.onclick = (ev) => { if (ev.target === mask) finishClose(); };
+
+  const renderCheck = async () => {
+    recheckBtn.disabled = true;
+    recheckBtn.textContent = '检查中…';
+    applyBtn.hidden = true;
+    try {
+      const r = await fetch(API + '/update/check', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+      });
+      const res = await r.json();
+      if (!document.body.contains(mask)) return;
+      syncUpdateUI(res);
+      const loc = res.local || {};
+      const locText = `当前本地：V${loc.displayVersion || '1.0'}${loc.shortSha ? ' · ' + loc.shortSha : ''}${loc.repo ? '（' + loc.repo + '）' : ''}`;
+      if (!res.ok || res.error) {
+        mainLine.textContent = '⚠️ 检查更新未完成';
+        subLine.textContent = `${locText}\n原因：${res.error || '请求失败'}`;
+      } else if (res.hasUpdate && res.remote) {
+        const rSha = res.remote.shortSha || res.remote.version || '新版';
+        mainLine.textContent = `🎉 发现上游新版本：${rSha}`;
+        subLine.textContent = `${locText} ｜ 最新提交：${res.remote.commitMessage || '无提交说明'}（升级只覆盖代码，配置与记忆数据完整保留）`;
+        applyBtn.hidden = false;
+      } else if (res.message) {
+        mainLine.textContent = 'ℹ️ 更新提示';
+        subLine.textContent = `${locText} ｜ ${res.message}`;
+      } else {
+        mainLine.textContent = '✅ 当前已是最新版本';
+        subLine.textContent = `${locText}${res.remote?.commitMessage ? ' ｜ 最新提交：' + res.remote.commitMessage : ''}`;
+      }
+    } catch (e) {
+      mainLine.textContent = '⚠️ 检查更新异常';
+      subLine.textContent = e.message || String(e);
+    } finally {
+      recheckBtn.disabled = false;
+      recheckBtn.textContent = '重新检查';
+    }
+  };
+
+  recheckBtn.onclick = renderCheck;
+  applyBtn.onclick = () => applyClientUpdate(applyBtn);
+  renderCheck();
+}
+
+function consoleUrlPath() {
+  const raw = state.data && state.data.consoleUrl;
+  if (!raw) return '';
+  try { const u = new URL(raw); return '/console' + u.pathname + u.search; } catch { return ''; }
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  for (const b of document.querySelectorAll('.tab')) b.classList.toggle('active', b.dataset.tab === tab);
+  syncTabPill();
+  $('view-services').classList.toggle('active', tab === 'services');
+  $('view-console').classList.toggle('active', tab === 'console');
+  $('view-docs').classList.toggle('active', tab === 'docs');
+  // 首次切到重页面（控制台/文档）时等 210ms 滑块过渡落地再加载，避免抢首帧
+  const isCold = (tab === 'console' && !state.consoleLoaded) || (tab === 'docs' && !state.docsLoaded);
+  const runLoad = () => {
+    if (state.tab !== tab) return;
+    if (tab === 'console') {
+      const frame = $('consoleFrame');
+      const src = consoleUrlPath();
+      if (src && (!state.consoleLoaded || frame.dataset.want !== src)) {
+        frame.dataset.want = src;
+        frame.src = src;
+        state.consoleLoaded = true;
+      }
+    }
+    if (tab === 'docs' && !state.docsLoaded) loadDocs();
+  };
+  if (isCold) setTimeout(runLoad, 210);
+  else runLoad();
+}
+
+// ── 文档页（可折叠目录树 + Apple Notes 排版）──────────────────────────────
+async function loadDocs() {
+  const box = $('docsTree');
+  box.textContent = '正在读取…';
+  try {
+    const r = await fetch(API + '/docs', { cache: 'no-store' });
+    const j = await r.json();
+    if (!j.tree || !j.tree.length) { box.textContent = 'docs 目录是空的'; return; }
+    const frag = document.createDocumentFragment();
+    const renderTree = (nodes, parentEl) => {
+      for (const n of nodes) {
+        if (n.type === 'dir') {
+          const det = document.createElement('details');
+          det.className = 'doc-folder';
+          const sum = document.createElement('summary');
+          sum.innerHTML = CHEVRON_SVG;
+          const lbl = document.createElement('span');
+          lbl.textContent = n.name;
+          sum.appendChild(lbl);
+          const kids = document.createElement('div');
+          kids.className = 'doc-folder-kids';
+          det.appendChild(sum);
+          det.appendChild(kids);
+          parentEl.appendChild(det);
+          renderTree(n.children, kids);
+        } else {
+          const b = document.createElement('button');
+          b.className = 'doc';
+          b.dataset.path = n.path;
+          const t = document.createElement('span');
+          t.textContent = n.name.replace(/\.md$/i, '');
+          b.appendChild(t);
+          if (n.size) {
+            const s = document.createElement('span');
+            s.className = 'sz';
+            s.textContent = n.size > 1024 ? Math.round(n.size / 1024) + 'K' : n.size + 'B';
+            b.appendChild(s);
+          }
+          b.onclick = () => openDoc(n.path);
+          parentEl.appendChild(b);
+        }
+      }
+    };
+    renderTree(j.tree, frag);
+    box.innerHTML = '';
+    box.appendChild(frag);
+    state.docsLoaded = true;
+    if (!document.querySelector('#docsTree .doc.active')) {
+      let fallback = '';
+      const find = (nodes) => {
+        for (const n of nodes) {
+          if (n.type === 'file') {
+            if (/总项目|总册/.test(n.name)) return n.path;
+            if (!fallback && /^00-/.test(n.name)) fallback = n.path;
+          } else {
+            const r = find(n.children);
+            if (r) return r;
+          }
+        }
+        return '';
+      };
+      const first = find(j.tree) || fallback;
+      if (first) openDoc(first);
+    }
+  } catch (e) {
+    box.textContent = '读取失败：' + e.message;
+  }
+}
+
+$('docsCheckBtn').onclick = async () => {
+  const btn = $('docsCheckBtn');
+  const box = $('docsCheckResult');
+  btn.disabled = true;
+  box.innerHTML = '<span class="ok">检查中…</span>';
+  try {
+    const r = await fetch(API + '/docs-check', { cache: 'no-store' });
+    const j = await r.json();
+    if (j.error) { box.innerHTML = '<span class="warn">' + esc(j.error) + '</span>'; return; }
+    const bad = (j.rows || []).filter((x) => x.state === 'stale' || x.state === 'missing');
+    const noCode = (j.rows || []).filter((x) => x.state === 'none');
+    if (!bad.length && !noCode.length) { box.innerHTML = '<span class="ok">全部同步 ✓</span>'; return; }
+    box.innerHTML = bad.map((x) => '<div class="item"><b>' + esc(x.module) + '</b> ' +
+      (x.state === 'missing' ? '缺交接文档' : '代码新 ' + esc(x.staleBy)) + '</div>').join('') +
+      noCode.map((x) => '<div class="item info"><b>' + esc(x.module) + '</b> 找不到代码——这项检查没生效' +
+        '（映射里的路径写错，或目录现在不在）</div>').join('') +
+      (bad.length ? '<div style="margin-top:4px;color:var(--muted)">去对应 docs\\&lt;模块&gt;\\交接.md 补一节</div>' : '');
+  } catch (e) {
+    box.innerHTML = '<span class="warn">检查失败：' + esc(e.message) + '</span>';
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+async function openDoc(rel) {
+  const body = $('docsBody');
+  body.innerHTML = '<div class="docs-empty">正在打开…</div>';
+  for (const b of document.querySelectorAll('#docsTree .doc')) {
+    const hit = b.dataset.path === rel;
+    b.classList.toggle('active', hit);
+    if (hit) {
+      let p = b.parentElement;
+      while (p && p.id !== 'docsTree') {
+        if (p.tagName === 'DETAILS') p.open = true;
+        p = p.parentElement;
+      }
+    }
+  }
+  try {
+    const r = await fetch(API + '/doc?path=' + encodeURIComponent(rel), { cache: 'no-store' });
+    const j = await r.json();
+    if (!j.ok) { body.innerHTML = '<div class="docs-empty">打不开：' + esc(j.error || '未知错误') + '</div>'; return; }
+    body.innerHTML = '<div class="docs-prose"><div class="doc-head">' + esc(rel) + ' · ' + Math.round(j.size / 1024) + ' KB</div>' + renderMarkdown(j.text) + '</div>';
+    body.scrollTop = 0;
+    for (const a of body.querySelectorAll('a[href]')) {
+      const href = a.getAttribute('href');
+      if (/^(https?:|mailto:)/i.test(href)) { a.target = '_blank'; a.rel = 'noopener'; continue; }
+      if (/\.md(#.*)?$/i.test(href)) {
+        a.onclick = (ev) => {
+          ev.preventDefault();
+          const baseDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+          const base = 'http://x/' + (baseDir ? baseDir + '/' : '');
+          const target = new URL(href, base).pathname.slice(1);
+          openDoc(decodeURIComponent(target));
+        };
+      } else {
+        a.onclick = (ev) => ev.preventDefault();
+      }
+    }
+  } catch (e) {
+    body.innerHTML = '<div class="docs-empty">打不开：' + esc(e.message) + '</div>';
+  }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function inlineMd(s) {
+  let t = esc(s);
+  t = t.replace(/`([^`]+)`/g, (m, c) => '<code>' + c + '</code>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, href) => '<a href="' + href + '">' + txt + '</a>');
+  return t;
+}
+
+function renderMarkdown(src) {
+  const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const isTableRow = (s) => /^\s*\|.*\|\s*$/.test(s);
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      const buf = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i += 1; }
+      i += 1;
+      out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) { const lv = h[1].length; out.push('<h' + lv + '>' + inlineMd(h[2]) + '</h' + lv + '>'); i += 1; continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) { out.push('<hr>'); i += 1; continue; }
+    if (isTableRow(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      const cells = (s) => s.trim().replace(/^\||\|$/g, '').split('|').map((x) => x.trim());
+      const head = cells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && isTableRow(lines[i])) { rows.push(cells(lines[i])); i += 1; }
+      out.push('<table><thead><tr>' + head.map((c) => '<th>' + inlineMd(c) + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map((r) => '<tr>' + r.map((c) => '<td>' + inlineMd(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i += 1; }
+      out.push('<blockquote>' + buf.map(inlineMd).join('<br>') + '</blockquote>');
+      continue;
+    }
+    if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
+      const ordered = /^\s*\d+\./.test(line);
+      const items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, ''));
+        i += 1;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      out.push('<' + tag + '>' + items.map((t) => '<li>' + inlineMd(t) + '</li>').join('') + '</' + tag + '>');
+      continue;
+    }
+    if (!line.trim()) { i += 1; continue; }
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*>|\s*([-*+]|\d+\.)\s)/.test(lines[i]) && !isTableRow(lines[i])) {
+      buf.push(lines[i]); i += 1;
+    }
+    if (buf.length) out.push('<p>' + buf.map(inlineMd).join('<br>') + '</p>');
+  }
+  return out.join('\n');
+}
+
+let loadingInFlight = false;
+async function load() {
+  if (loadingInFlight) return;
+  loadingInFlight = true;
+  try {
+    const res = await fetch(API + '/state', { cache: 'no-store' });
+    state.data = await res.json();
+    render();
+  } catch (e) {
+    $('headSub').textContent = '连不上 3199';
+    $('headDot').className = 'dot err';
+  } finally {
+    loadingInFlight = false;
+  }
+}
+
+const DANGER = {
+  'bridge:stop': { title: '关闭 TealBridge 主进程？', desc: 'QQ 消息收发和桥接控制台都会暂停，需要时可再启动。', cancel: '继续运行', ok: '关闭主进程', danger: true },
+  'bridge:restart': { title: '重启 TealBridge 主进程？', desc: '重新加载配置并重连各模块，大约需要 10~30 秒。', cancel: '暂不重启', ok: '立即重启', danger: false },
+  'dsh:stop': { title: '关闭 DSH 中枢？', desc: '正在进行的模型对话会立刻中断（包括当前窗口外的会话）。', cancel: '保留运行', ok: '关闭中枢', danger: true },
+  'dsh:restart': { title: '重启 DSH 中枢？', desc: '正在进行的对话会短暂中断并重新拉起。', cancel: '暂不重启', ok: '重启中枢', danger: false },
+  'stop-all': { title: '停止全部服务？', desc: 'TealBridge 主进程、语音、识别、生图与小世界等都会关闭。', cancel: '继续运行', ok: '全部停止', danger: true }
+};
+
+function closeMask(mask, done) {
+  if (!mask || mask.classList.contains('closing')) return;
+  mask.classList.add('closing');
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => { mask.remove(); if (done) done(); }, reduce ? 0 : 135);
+}
+
+function confirmModal(spec) {
+  return new Promise((resolve) => {
+    const mask = document.createElement('div');
+    mask.className = 'picker-mask';
+    const box = document.createElement('div');
+    box.className = 'picker confirm-box';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+
+    const title = document.createElement('h3');
+    title.className = 'confirm-title';
+    title.textContent = spec.title;
+    const desc = document.createElement('p');
+    desc.className = 'confirm-desc';
+    desc.textContent = spec.desc;
+
+    const acts = document.createElement('div');
+    acts.className = 'confirm-acts';
+    const cancel = document.createElement('button');
+    cancel.textContent = spec.cancel || '取消';
+    const ok = document.createElement('button');
+    ok.className = spec.danger ? 'danger-solid' : 'primary';
+    ok.textContent = spec.ok || '继续';
+
+    const finish = (val) => {
+      document.removeEventListener('keydown', onKey);
+      closeMask(mask, () => resolve(val));
+    };
+    const onKey = (ev) => { if (ev.key === 'Escape') finish(false); };
+    document.addEventListener('keydown', onKey);
+
+    cancel.onclick = () => finish(false);
+    ok.onclick = () => finish(true);
+    mask.onclick = (ev) => { if (ev.target === mask) finish(false); };
+
+    acts.appendChild(cancel);
+    acts.appendChild(ok);
+    box.appendChild(title);
+    box.appendChild(desc);
+    box.appendChild(acts);
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+    cancel.focus();
+  });
+}
+
+async function fetchLaunchers() {
+  try {
+    const r = await fetch(API + '/launchers', { cache: 'no-store' });
+    const j = await r.json();
+    return Array.isArray(j.items) ? j.items : [];
+  } catch (e) {
+    toast('读启动项失败：' + (e.message || e), true);
+    return null;
+  }
+}
+
+function pickLauncher(items, onPick) {
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker';
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.textContent = '选择要启动的模拟器';
+  box.appendChild(title);
+  items.forEach((it, i) => {
+    const b = document.createElement('button');
+    b.className = 'picker-item';
+    const nm = document.createElement('b');
+    nm.textContent = it.name || ('启动项 ' + (i + 1));
+    const pth = document.createElement('span');
+    pth.textContent = it.path;
+    b.appendChild(nm);
+    b.appendChild(pth);
+    b.onclick = () => closeMask(mask, () => onPick(i));
+    box.appendChild(b);
+  });
+  const cancel = document.createElement('button');
+  cancel.className = 'picker-cancel';
+  cancel.textContent = '暂不启动';
+  cancel.onclick = () => closeMask(mask);
+  box.appendChild(cancel);
+  mask.appendChild(box);
+  mask.onclick = (ev) => { if (ev.target === mask) closeMask(mask); };
+  document.body.appendChild(mask);
+}
+
+async function openGameConfig() {
+  const items = (await fetchLaunchers()) || [];
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker gc-box';
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.textContent = '游戏机启动项';
+  box.appendChild(title);
+
+  const list = document.createElement('div');
+  list.className = 'gc-list';
+  const paint = (arr) => {
+    list.innerHTML = '';
+    if (!arr.length) {
+      const empty = document.createElement('div');
+      empty.className = 'gc-empty';
+      empty.textContent = '还没有启动项，下面加一个';
+      list.appendChild(empty);
+      return;
+    }
+    arr.forEach((it, i) => {
+      const row = document.createElement('div');
+      row.className = 'gc-item';
+      const info = document.createElement('div');
+      info.className = 'gc-info';
+      const nm = document.createElement('b');
+      nm.textContent = it.name || ('启动项 ' + (i + 1));
+      const pth = document.createElement('span');
+      pth.textContent = it.path;
+      info.appendChild(nm);
+      info.appendChild(pth);
+      const del = document.createElement('button');
+      del.className = 'gc-del';
+      del.textContent = '删';
+      del.onclick = () => {
+        if (row.querySelector('.popconfirm')) return;
+        del.hidden = true;
+        const pop = document.createElement('div');
+        pop.className = 'popconfirm';
+        const lbl = document.createElement('span');
+        lbl.textContent = '确认删除？';
+        const keep = document.createElement('button');
+        keep.textContent = '保留';
+        const go = document.createElement('button');
+        go.className = 'pc-del';
+        go.textContent = '删除';
+        keep.onclick = () => { pop.remove(); del.hidden = false; };
+        go.onclick = async () => {
+          go.disabled = true;
+          try {
+            const r = await fetch(API + '/launchers/remove', {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ index: i })
+            });
+            const j = await r.json();
+            if (j.ok) { paint(j.items); toast('已删除'); }
+            else { pop.remove(); del.hidden = false; toast(j.error || '删除失败', true); }
+          } catch (e) { pop.remove(); del.hidden = false; toast('删除失败：' + e.message, true); }
+        };
+        pop.appendChild(lbl);
+        pop.appendChild(keep);
+        pop.appendChild(go);
+        row.appendChild(pop);
+      };
+      row.appendChild(info);
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  };
+  paint(items);
+  box.appendChild(list);
+
+  const form = document.createElement('div');
+  form.className = 'gc-form';
+  const nameIn = document.createElement('input');
+  nameIn.placeholder = '名字（可留空，默认用文件名）';
+  const pathIn = document.createElement('input');
+  pathIn.placeholder = '程序路径';
+  const pick = document.createElement('button');
+  pick.textContent = '浏览…';
+  pick.onclick = async () => {
+    pick.disabled = true;
+    pick.textContent = '选择中…';
+    try {
+      const r = await fetch(API + '/pick-file', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const j = await r.json();
+      if (j.ok && j.path) pathIn.value = j.path;
+    } catch (e) { toast('打开对话框失败：' + e.message, true); }
+    pick.disabled = false;
+    pick.textContent = '浏览…';
+  };
+  const add = document.createElement('button');
+  add.className = 'gc-primary';
+  add.textContent = '添加';
+  add.onclick = async () => {
+    if (!pathIn.value.trim()) { toast('先选一个程序', true); return; }
+    add.disabled = true;
+    try {
+      const r = await fetch(API + '/launchers/add', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: nameIn.value, path: pathIn.value })
+      });
+      const j = await r.json();
+      if (j.ok) { paint(j.items); nameIn.value = ''; pathIn.value = ''; toast('已添加'); }
+      else toast(j.error || '添加失败', true);
+    } catch (e) { toast('添加失败：' + e.message, true); }
+    add.disabled = false;
+  };
+  const row2 = document.createElement('div');
+  row2.className = 'gc-row';
+  row2.appendChild(pathIn);
+  row2.appendChild(pick);
+  form.appendChild(nameIn);
+  form.appendChild(row2);
+  form.appendChild(add);
+  box.appendChild(form);
+
+  const cancel = document.createElement('button');
+  cancel.className = 'picker-cancel';
+  cancel.textContent = '关闭';
+  cancel.onclick = () => closeMask(mask, load);
+  box.appendChild(cancel);
+
+  mask.appendChild(box);
+  mask.onclick = (ev) => { if (ev.target === mask) closeMask(mask, load); };
+  document.body.appendChild(mask);
+}
+
+async function act(id, action, launcher) {
+  const key = `${id}:${action}`;
+  if (DANGER[key] && !(await confirmModal(DANGER[key]))) return;
+  if (id === 'game' && action === 'start' && launcher === undefined) {
+    const items = await fetchLaunchers();
+    if (!items) return;
+    if (!items.length) { toast('还没配启动项：在 client\\settings.json 的 gameLaunchers 里加', true); return; }
+    if (items.length === 1) return act(id, action, 0);
+    return pickLauncher(items, (idx) => act(id, action, idx));
+  }
+  state.busy.add(id);
+  render();
+  try {
+    const body = { id, action };
+    if (launcher !== undefined) body.launcher = launcher;
+    const res = await fetch(API + '/action', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const j = await res.json();
+    const secs = Math.max(1, Math.round((j.ms || 0) / 1000));
+    const name = (state.data && state.data.services.find((s) => s.id === id) || {}).name || id;
+    if (!j.ok) { toast(j.error || '操作失败', true); return; }
+    if (action === 'stop') toast(`已关闭：${name}`);
+    else if (j.already) toast(id === 'game' && !j.up ? `${name} 进程已在运行（请在模拟器内加载 ROM 与 game-server.lua）` : `${name} 本来就在跑`);
+    else if (j.up) toast(`${action === 'restart' ? '已重启' : '已启动'}：${name}（${secs} 秒）`);
+    else if (id === 'game' && j.processUp) toast(`已启动：${name}（请在模拟器内加载 ROM 与 game-server.lua）`);
+    else toast(id === 'game' ? `${name} 没起来：未检测到模拟器进程` : `${name} 没起来：等了 ${secs} 秒端口还没监听，看 client\\logs\\services\\${id}.log`, true);
+  } catch (e) {
+    toast('操作失败：' + (e.message || e), true);
+  } finally {
+    state.busy.delete(id);
+    await load();
+  }
+}
+
+async function actGameSession(action) {
+  state.busy.add('game');
+  render();
+  try {
+    const res = await fetch(API + '/game-session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    const j = await res.json();
+    if (!res.ok || !j.ok) { toast(j.error || '操作失败', true); return; }
+    if (action === 'start') {
+      toast(j.gameUp
+        ? '游戏时段已开启，心跳即将接管'
+        : '已发送开时段指令（未检测到 8889：记得在模拟器加载 ROM 与 game-server.lua）');
+    } else {
+      toast('已发送收工指令，她将在回合结束时自动存档');
+    }
+  } catch (e) {
+    toast('操作失败：' + (e.message || e), true);
+  } finally {
+    state.busy.delete('game');
+    await load();
+  }
+}
+
+async function openIsolationWizard() {
+  let info = null;
+  try {
+    const r = await fetch(API + '/isolation/status', { cache: 'no-store' });
+    info = await r.json();
+  } catch (e) {
+    toast('读取隔离状态失败：' + (e.message || e), true);
+    return;
+  }
+
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker gc-box';
+
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.textContent = 'Windows 本地账户隔离向导';
+  box.appendChild(title);
+
+  const intro = document.createElement('div');
+  intro.style.cssText = 'font-size:12.5px;line-height:1.6;color:var(--muted);margin-bottom:12px;';
+  intro.textContent = '让 TealBridge 桥接与 Antigravity CLI 在独立 Windows 本地账户后台运行，彻底防止你的个人 Antigravity 桌面端覆盖小号凭据（全程无需切换桌面，远程桌面不会掉线）。';
+  box.appendChild(intro);
+
+  const statusCard = document.createElement('div');
+  statusCard.className = 'gc-item';
+  statusCard.style.cssText = 'display:block;margin-bottom:12px;';
+  const stMain = document.createElement('b');
+  const stSub = document.createElement('div');
+  stSub.style.cssText = 'font-size:12px;color:var(--muted);margin-top:4px;line-height:1.55;';
+  statusCard.appendChild(stMain);
+  statusCard.appendChild(stSub);
+  box.appendChild(statusCard);
+
+  const form = document.createElement('div');
+  form.className = 'gc-form';
+  const userIn = document.createElement('input');
+  userIn.placeholder = '隔离本地用户名（仅英文/数字/-/_，默认 TealBridgeBot）';
+  userIn.value = info.taskUser || (info.currentOsUser && info.currentOsUser.toLowerCase() === 'tealbridgebot' ? 'TealBridgeBot2' : 'TealBridgeBot');
+  const proxyIn = document.createElement('input');
+  proxyIn.placeholder = '代理地址（选填，例如 http://127.0.0.1:7890）';
+  proxyIn.value = info.proxyUrl || 'http://127.0.0.1:7890';
+  const tip = document.createElement('div');
+  tip.style.cssText = 'font-size:11.5px;color:var(--muted);line-height:1.55;margin-bottom:10px;';
+  tip.innerHTML = '点下面按钮后将触发一次管理员确认（UAC）：<br>1. 在弹出的向导窗口设置/输入隔离账户密码（全程不落盘）<br>2. 自动建号、配权限并弹出已配好代理的 Google OAuth 登录小窗<br>3. 浏览器登录完关闭小窗，自动注册开机托管任务并重启桥接';
+  const goBtn = document.createElement('button');
+  goBtn.className = 'gc-primary';
+  goBtn.textContent = info.taskExists ? '重新登录 / 重置账户隔离向导' : '启动一键配置向导（将弹管理员确认）';
+
+  const acts = document.createElement('div');
+  acts.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
+  const switchBackBtn = document.createElement('button');
+  switchBackBtn.className = 'gc-del';
+  switchBackBtn.style.cssText = 'flex:1;padding:8px;font-size:12.5px;';
+  switchBackBtn.textContent = '切回当前桌面账户运行';
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'picker-cancel';
+  closeBtn.style.cssText = 'flex:1;';
+  closeBtn.textContent = '关闭';
+
+  const paintInfo = (d) => {
+    const isolated = Boolean(d.taskExists && d.taskUser);
+    stMain.textContent = isolated
+      ? `✅ 已开启隔离托管（任务 \\${d.taskName} · 用户 ${d.taskUser}）`
+      : `ℹ️ 当前未开启隔离（桥接与桌面共用账户 ${d.currentOsUser || '当前用户'}）`;
+    stSub.textContent = `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'} ｜ Google 账号：${d.accountEmail || '未读取到'}`;
+    switchBackBtn.hidden = !d.taskExists;
+  };
+  paintInfo(info);
+
+  let pollTimer = null;
+  const finishClose = () => {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    closeMask(mask);
+  };
+  const startPolling = () => {
+    if (pollTimer) return;
+    pollTimer = setInterval(async () => {
+      if (!document.body.contains(mask)) { clearInterval(pollTimer); pollTimer = null; return; }
+      try {
+        const r = await fetch(API + '/isolation/status', { cache: 'no-store' });
+        const d = await r.json();
+        if (d && d.ok) { paintInfo(d); load(); }
+      } catch {}
+    }, 1800);
+  };
+
+  goBtn.onclick = async () => {
+    const botUser = userIn.value.trim();
+    const proxyUrl = proxyIn.value.trim();
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(botUser)) {
+      toast('用户名仅支持 1~20 位英文字母、数字、- 或 _', true);
+      return;
+    }
+    goBtn.disabled = true;
+    try {
+      const r = await fetch(API + '/isolation/launch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'setup', botUser, proxyUrl })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) { toast(j.error || '启动向导失败', true); return; }
+      toast('已拉起管理员配置向导窗口，请按提示完成设置与登录');
+      startPolling();
+    } catch (e) {
+      toast('启动失败：' + (e.message || e), true);
+    } finally {
+      goBtn.disabled = false;
+    }
+  };
+
+  switchBackBtn.onclick = async () => {
+    if (!(await confirmModal({ title: '切回当前桌面账户？', desc: '将停止并删除后台计划任务 \\TealBridge-Bridge，并改回在当前桌面用户下启动桥接（不影响已保存的用户数据）。', ok: '确认切回', danger: true }))) return;
+    switchBackBtn.disabled = true;
+    try {
+      const r = await fetch(API + '/isolation/launch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'switchback' })
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) { toast(j.error || '操作失败', true); return; }
+      toast('已拉起切回向导，完成后将自动同步状态');
+      startPolling();
+    } catch (e) {
+      toast('操作失败：' + (e.message || e), true);
+    } finally {
+      switchBackBtn.disabled = false;
+    }
+  };
+
+  closeBtn.onclick = finishClose;
+  mask.onclick = (ev) => { if (ev.target === mask) finishClose(); };
+
+  form.appendChild(userIn);
+  form.appendChild(proxyIn);
+  form.appendChild(tip);
+  form.appendChild(goBtn);
+  box.appendChild(form);
+  acts.appendChild(switchBackBtn);
+  acts.appendChild(closeBtn);
+  box.appendChild(acts);
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  userIn.focus();
+}
+
+function fmtTokCompact(n) {
+  const v = Number(n || 0);
+  if (v >= 1000000) return (v / 1000000).toFixed(2) + 'M';
+  if (v >= 1000) return (v / 1000).toFixed(1) + 'k';
+  return String(v);
+}
+
+function fmtResetDurationCn(durStr, fetchedAt) {
+  const s = String(durStr || '').trim();
+  const mDay = s.match(/(\d+)\s*d(?:ays?)?/i);
+  const mHr = s.match(/(\d+)\s*h(?:r|ours?)?/i);
+  const mMin = s.match(/(\d+)\s*m(?:in(?:s|utes?)?)?/i);
+  const mSec = s.match(/(\d+)\s*s(?:ec(?:s|onds?)?)?/i);
+  if (!mDay && !mHr && !mMin && !mSec) return `距离重置 ${s}`;
+  const totalSec = (Number(mDay?.[1] || 0) * 86400)
+    + (Number(mHr?.[1] || 0) * 3600)
+    + (Number(mMin?.[1] || 0) * 60)
+    + Number(mSec?.[1] || 0);
+  if (totalSec <= 0) return '即将重置';
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const parts = [];
+  if (days > 0) parts.push(`${days}天`);
+  if (hours > 0 || (days > 0 && mins > 0)) parts.push(`${hours}小时`);
+  if (mins > 0) parts.push(`${mins}分`);
+  if (!parts.length && secs > 0) parts.push(`${secs}秒`);
+  const durLabel = parts.join('') + (!days && !hours && mins > 0 ? '钟' : '');
+  if (days > 0) {
+    const baseMs = Number(fetchedAt) > 0 ? Number(fetchedAt) : Date.now();
+    const abs = new Date(baseMs + totalSec * 1000).toLocaleString('zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+    return `剩余 ${durLabel} 重置（${abs}）`;
+  }
+  return `距离重置 ${durLabel}`;
+}
+
+function fmtResetStatus(s, fetchedAt) {
+  const text = String(s || '').trim();
+  if (!text) return '';
+  if (/^quota available$/i.test(text)) return '额度充足';
+  const m = text.match(/^(?:Refreshes|Resets) in\s+(.+)$/i);
+  if (m) return fmtResetDurationCn(m[1], fetchedAt);
+  return text;
+}
+
+async function openQuotaModal() {
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker quota-box';
+
+  const head = document.createElement('div');
+  head.className = 'quota-head';
+  const titleWrap = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.style.marginBottom = '4px';
+  title.textContent = 'Antigravity CLI 账号额度与积分';
+  const sub = document.createElement('div');
+  sub.className = 'quota-account';
+  sub.textContent = '正在免密向主进程查询实时额度…';
+  titleWrap.appendChild(title);
+  titleWrap.appendChild(sub);
+
+  const headActs = document.createElement('div');
+  headActs.className = 'quota-head-acts';
+  const refreshBtn = document.createElement('button');
+  refreshBtn.className = 'pill-btn';
+  refreshBtn.style.cssText = 'padding:5px 11px;font-size:12px';
+  refreshBtn.textContent = '刷新额度';
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'pill-btn';
+  closeBtn.style.cssText = 'padding:5px 11px;font-size:12px';
+  closeBtn.textContent = '关闭';
+  closeBtn.title = '关闭弹窗 (Esc)';
+  headActs.appendChild(refreshBtn);
+  headActs.appendChild(closeBtn);
+  head.appendChild(titleWrap);
+  head.appendChild(headActs);
+  box.appendChild(head);
+
+  const body = document.createElement('div');
+  box.appendChild(body);
+
+  const acts = document.createElement('div');
+  acts.style.cssText = 'display:none;gap:8px;margin-top:12px';
+  const startBridgeBtn = document.createElement('button');
+  startBridgeBtn.className = 'gc-primary';
+  startBridgeBtn.style.cssText = 'flex:1';
+  startBridgeBtn.textContent = '启动 TealBridge 主进程并查询';
+  acts.appendChild(startBridgeBtn);
+  box.appendChild(acts);
+
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') closeSelf();
+  };
+  const closeSelf = () => {
+    document.removeEventListener('keydown', onKeyDown);
+    closeMask(mask);
+  };
+  document.addEventListener('keydown', onKeyDown);
+  closeBtn.onclick = closeSelf;
+  mask.onclick = (e) => { if (e.target === mask) closeSelf(); };
+
+  const renderMetricBar = (label, limitObj, fetchedAt) => {
+    if (!limitObj) return '';
+    const pct = Number(limitObj.remainingPct ?? 0);
+    const cls = pct >= 50 ? '' : (pct >= 20 ? ' mid' : ' low');
+    const st = fmtResetStatus(limitObj.statusText, fetchedAt);
+    return `<div class="quota-metric">
+      <div class="quota-metric-row">
+        <span class="quota-metric-name">${esc(label)}</span>
+        <span><span class="quota-metric-val">${esc(pct.toFixed(2))}%</span>${st ? `<span class="quota-metric-sub">${esc(st)}</span>` : ''}</span>
+      </div>
+      <div class="quota-bar"><div class="quota-bar-fill${cls}" style="width:${Math.max(0, Math.min(100, pct))}%"></div></div>
+    </div>`;
+  };
+
+  const fetchAndRender = async (forceRefresh) => {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '查询中…';
+    acts.style.display = 'none';
+    const d0 = state.data || {};
+    const mCli = (d0.models?.items || []).find((x) => x.label && x.label.includes('主聊天'));
+    body.innerHTML = `<div class="quota-loading">正在通过后台托管账户免密读取 <code>/usage</code> 与 <code>/credits</code>…<br><span style="font-size:11.5px">首次探测约需 6～10 秒 · 只读界面，不消耗对话 Token</span></div>`;
+    if (mCli?.detail) sub.textContent = mCli.detail;
+
+    try {
+      const r = await fetch(API + '/antigravity-cli/quota' + (forceRefresh ? '?refresh=1' : ''), { cache: 'no-store' });
+      const res = await r.json();
+      if (!document.body.contains(mask)) return;
+
+      if (!res.ok) {
+        sub.textContent = res.isolation?.taskExists ? `托管用户：${res.isolation.taskUser}` : '未能完成探测';
+        body.innerHTML = `<div class="quota-err">${esc(res.error || '查询失败')}</div>`;
+        if (res.bridgeDown) acts.style.display = 'flex';
+        return;
+      }
+
+      const planBadge = res.planTier
+        ? `<span class="quota-badge">${esc(res.planTier)}</span>`
+        : '';
+      const cacheBadge = res.cached
+        ? `<span class="quota-badge dim">缓存命中</span>`
+        : `<span class="quota-badge dim">${esc(((res.durationMs || 0) / 1000).toFixed(1))}s 实时获取</span>`;
+      const timeStr = res.fetchedAt ? new Date(res.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—';
+      sub.innerHTML = `绑定邮箱：<b>${esc(res.email || '未读取')}</b>${planBadge}${cacheBadge}<br>系统执行账户：<code>${esc(res.osUser || '—')}</code> · CLI ${esc(res.cliVersion || '—')} · ${esc(timeStr)}`;
+
+      let html = '';
+      if (Array.isArray(res.groups) && res.groups.length) {
+        html += res.groups.map((g) => `<div class="quota-card">
+          <div class="quota-card-head">
+            <span class="quota-card-title">${esc(g.title || g.rawTitle)}</span>
+            ${g.fiveHour ? `<span class="quota-badge${g.fiveHour.remainingPct < 50 ? ' dim' : ''}">5h 剩 ${esc(Number(g.fiveHour.remainingPct).toFixed(1))}%</span>` : ''}
+          </div>
+          ${g.models ? `<div class="quota-models">包含模型：${esc(g.models)}</div>` : (g.note ? `<div class="quota-models">${esc(g.note)}</div>` : '')}
+          ${renderMetricBar('5 小时滚动限额（5-Hour Limit）', g.fiveHour, res.fetchedAt)}
+          ${renderMetricBar('每周总量限额（Weekly Limit）', g.weekly, res.fetchedAt)}
+        </div>`).join('');
+      } else {
+        html += `<div class="quota-err">未识别到模型额度分组，可展开下方 CLI 原始回显查看。</div>`;
+      }
+
+      const cred = res.credits || {};
+      html += `<div class="quota-card">
+        <div class="quota-card-head">
+          <span class="quota-card-title">Model AI Credits（额外充值积分）</span>
+          <span class="quota-badge${cred.enabled ? '' : ' dim'}">${cred.enabled ? esc(cred.balanceText || '已开启') : '未开启订阅积分'}</span>
+        </div>
+        <div class="quota-models" style="margin-bottom:0">${cred.enabled ? `当前可用积分：<b>${esc(cred.rawText)}</b>` : `当前账号未启用付费按量积分（${esc(cred.rawText || '仅使用订阅额度')}）`}</div>
+      </div>`;
+
+      const u = res.localUsage || {};
+      if (u.rolling5h || u.today) {
+        html += `<div class="quota-stats">
+          <div class="quota-stat"><b>${esc(String(u.rolling5h?.calls ?? 0))} 轮</b><span>5h 桥接调用</span></div>
+          <div class="quota-stat"><b>${esc(fmtTokCompact(u.rolling5h?.totalTokens))}</b><span>5h 实耗 Token</span></div>
+          <div class="quota-stat"><b>${esc(fmtTokCompact(u.today?.totalTokens))}</b><span>今日实耗 Token</span></div>
+          <div class="quota-stat"><b>${esc(String(u.today?.cacheHitRate ?? 0))}%</b><span>今日缓存命中</span></div>
+        </div>`;
+      }
+
+      html += `<div class="quota-tip">💡 <b>手机 QQ 快捷查额度：</b>在主人私聊窗口直接发送 <code>/额度</code>、<code>/余额</code> 或 <code>/quota</code>（加空格和 <code>刷新</code> 可强制重查），不用开电脑也能查；当主模型剩余额度跌破 <b>10%</b> 时还会主动私聊提前提醒。</div>`;
+
+      const rawCombined = [res.rawPanels?.usage, res.rawPanels?.credits].filter(Boolean).join('\n\n────────────────────────\n\n');
+      if (rawCombined) {
+        html += `<details class="quota-raw"><summary>查看 CLI 原始无头捕获文本（/usage &amp; /credits）</summary><pre>${esc(rawCombined)}</pre></details>`;
+      }
+      body.innerHTML = html;
+    } catch (e) {
+      if (!document.body.contains(mask)) return;
+      body.innerHTML = `<div class="quota-err">请求客户端接口失败：${esc(e?.message || e)}</div>`;
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = '刷新额度';
+    }
+  };
+
+  refreshBtn.onclick = () => fetchAndRender(true);
+  startBridgeBtn.onclick = async () => {
+    startBridgeBtn.disabled = true;
+    startBridgeBtn.textContent = '正在启动主进程…';
+    try {
+      await fetch(API + '/action', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 'bridge', action: 'start' })
+      });
+      await load();
+      await fetchAndRender(true);
+    } catch (e) {
+      toast('启动失败：' + (e?.message || e), true);
+    } finally {
+      startBridgeBtn.disabled = false;
+      startBridgeBtn.textContent = '启动 TealBridge 主进程并查询';
+    }
+  };
+
+  fetchAndRender(false);
+}
+
+async function openEnvCheckModal() {
+  const mask = document.createElement('div');
+  mask.className = 'picker-mask';
+  const box = document.createElement('div');
+  box.className = 'picker quota-box';
+
+  const head = document.createElement('div');
+  head.className = 'quota-head';
+  const titleWrap = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'picker-title';
+  title.style.marginBottom = '4px';
+  title.textContent = '运行环境一键体检';
+  const sub = document.createElement('div');
+  sub.className = 'quota-account';
+  sub.textContent = '正在扫描 Node 版本、代理连通性、QQ 网关与 CLI 状态…';
+  titleWrap.appendChild(title);
+  titleWrap.appendChild(sub);
+
+  const headActs = document.createElement('div');
+  headActs.className = 'quota-head-acts';
+  const rerunBtn = document.createElement('button');
+  rerunBtn.className = 'pill-btn';
+  rerunBtn.style.cssText = 'padding:5px 11px;font-size:12px';
+  rerunBtn.textContent = '重新体检';
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'pill-btn';
+  closeBtn.style.cssText = 'padding:5px 11px;font-size:12px';
+  closeBtn.textContent = '关闭';
+  headActs.appendChild(rerunBtn);
+  headActs.appendChild(closeBtn);
+  head.appendChild(titleWrap);
+  head.appendChild(headActs);
+  box.appendChild(head);
+
+  const body = document.createElement('div');
+  box.appendChild(body);
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+
+  const onKey = (ev) => { if (ev.key === 'Escape') closeSelf(); };
+  const closeSelf = () => { document.removeEventListener('keydown', onKey); closeMask(mask); };
+  document.addEventListener('keydown', onKey);
+  closeBtn.onclick = closeSelf;
+  mask.onclick = (e) => { if (e.target === mask) closeSelf(); };
+
+  const statusText = { pass: '正常', warn: '提醒', fail: '异常' };
+  const run = async () => {
+    rerunBtn.disabled = true;
+    rerunBtn.textContent = '体检中…';
+    body.innerHTML = `<div class="quota-loading">正在执行只读环境体检（约 1 秒）…</div>`;
+    try {
+      const r = await fetch(API + '/diagnostics/health-check', { cache: 'no-store' });
+      const res = await r.json();
+      if (!document.body.contains(mask)) return;
+      if (!res.ok) {
+        sub.textContent = '体检执行失败';
+        body.innerHTML = `<div class="quota-err">${esc(res.error || '未知错误')}</div>`;
+        return;
+      }
+      const timeStr = res.checkedAt ? new Date(res.checkedAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—';
+      sub.innerHTML = `共 ${esc(String((res.items || []).length))} 项：<b>通过 ${esc(String(res.passCount))}</b> · 提醒 ${esc(String(res.warnCount))} · 异常 ${esc(String(res.failCount))} · ${esc(timeStr)}`;
+      body.innerHTML = `<div class="diag-list">${(res.items || []).map((it) => `<div class="diag-item">
+        <div class="diag-item-top">
+          <span class="diag-name">${esc(it.name)}</span>
+          <span class="diag-pill ${esc(it.status)}">${esc(statusText[it.status] || it.status)}</span>
+        </div>
+        <div class="diag-detail">${esc(it.detail)}</div>
+        ${it.fixHint ? `<div class="diag-fix">建议：${esc(it.fixHint)}</div>` : ''}
+      </div>`).join('')}</div>`;
+    } catch (e) {
+      if (!document.body.contains(mask)) return;
+      body.innerHTML = `<div class="quota-err">请求体检接口失败：${esc(e?.message || e)}</div>`;
+    } finally {
+      rerunBtn.disabled = false;
+      rerunBtn.textContent = '重新体检';
+    }
+  };
+  rerunBtn.onclick = run;
+  run();
+}
+
+async function copyDiagBundle() {
+  const btn = $('copyDiagBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '打包中…'; }
+  try {
+    const r = await fetch(API + '/diagnostics/bundle', { cache: 'no-store' });
+    const res = await r.json();
+    if (!res.ok || !res.text) {
+      toast('生成诊断失败：' + (res.error || '空响应'), true);
+      return;
+    }
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(res.text);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = res.text;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    }
+    if (copied) {
+      toast(`已复制脱敏诊断摘要（${res.lineCount} 行 · 已过滤密钥/路径）`);
+      return;
+    }
+    const mask = document.createElement('div');
+    mask.className = 'picker-mask';
+    const box = document.createElement('div');
+    box.className = 'picker quota-box';
+    box.innerHTML = `<div class="quota-head"><div><div class="picker-title" style="margin-bottom:4px">脱敏诊断摘要</div><div class="quota-account">自动复制受限，请按 Ctrl+C 复制下方文本</div></div><div class="quota-head-acts"><button class="pill-btn" id="diagModalClose" style="padding:5px 11px;font-size:12px">关闭</button></div></div><textarea class="diag-textarea" readonly></textarea>`;
+    box.querySelector('textarea').value = res.text;
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+    box.querySelector('#diagModalClose').onclick = () => closeMask(mask);
+    mask.onclick = (e) => { if (e.target === mask) closeMask(mask); };
+    box.querySelector('textarea').select();
+  } catch (e) {
+    toast('复制诊断失败：' + (e?.message || e), true);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '复制诊断'; }
+  }
+}
+
+for (const b of document.querySelectorAll('.tab')) b.onclick = () => switchTab(b.dataset.tab);
+$('view-services').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.svc-row button[data-act]');
+  if (!btn) return;
+  const a = btn.dataset.act;
+  if (a === 'config') { openGameConfig(); return; }
+  if (a === 'session') { actGameSession(btn.dataset.next || 'start'); return; }
+  const id = btn.closest('.svc-row').dataset.id;
+  if (a === 'toggle') {
+    act(id, btn.dataset.next || 'start');
+    return;
+  }
+  act(id, a);
+});
+$('bridgeStart').onclick = () => act('bridge', 'start');
+$('bridgeStop').onclick = () => act('bridge', 'stop');
+$('bridgeRestart').onclick = () => act('bridge', 'restart');
+$('bridgeIsoBtn').onclick = () => openIsolationWizard();
+$('bridgeQuotaBtn').onclick = () => openQuotaModal();
+$('envCheckBtn').onclick = () => openEnvCheckModal();
+$('copyDiagBtn').onclick = () => copyDiagBundle();
+$('openBrowser').onclick = () => {
+  const url = $('openBrowser').dataset.url;
+  if (url) window.open(url, '_blank');
+};
+$('checkUpdateBtn').onclick = () => openUpdateModal();
+if ($('headUpdatePill')) $('headUpdatePill').onclick = () => openUpdateModal();
+if ($('updateApplyBtn')) $('updateApplyBtn').onclick = () => applyClientUpdate($('updateApplyBtn'));
+if ($('updateDismissBtn')) $('updateDismissBtn').onclick = () => {
+  const sha = String(state.data?.update?.remote?.commitSha || state.data?.update?.remote?.version || '').trim();
+  if (sha) { try { localStorage.setItem(UPDATE_DISMISS_KEY, sha); } catch {} }
+  $('updateBanner').hidden = true;
+};
+$('refreshBtn').onclick = () => {
+  load();
+  if (state.tab === 'console' && $('consoleFrame').src) $('consoleFrame').src = $('consoleFrame').src;
+  toast('已刷新状态');
+};
+$('autoState').onclick = async () => {
+  const cur = state.data && state.data.autostart ? state.data.autostart.enabled : true;
+  try {
+    await fetch(API + '/autostart', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: !cur })
+    });
+    toast('服务看护：' + (!cur ? '开，掉线自动补' : '关，掉线不再自动补'));
+    load();
+  } catch (e) { toast('切换失败：' + e.message, true); }
+};
+$('stopAll').onclick = async () => {
+  if (!(await confirmModal(DANGER['stop-all']))) return;
+  try {
+    const res = await fetch(API + '/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const j = await res.json();
+    toast(j.ok ? '已发出全部停止' : (j.error || '失败'), !j.ok);
+  } catch (e) { toast('失败：' + e.message, true); }
+  setTimeout(load, 1200);
+};
+
+// ── 主题同步（客户端 <-> #consoleFrame 双向联动，共用 qq-console-theme）──────────────
+(function () {
+  const root = document.documentElement;
+  const btn = $('themeToggle');
+  const frame = $('consoleFrame');
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  function stored() {
+    try { return localStorage.getItem('qq-console-theme'); } catch { return null; }
+  }
+  function pushToConsole(theme) {
+    if (!frame || !frame.contentWindow) return;
+    try { frame.contentWindow.postMessage({ type: 'tq-theme', theme }, location.origin); } catch {}
+  }
+  function applyTheme(theme, persist, notifyConsole) {
+    const next = theme === 'dark' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    const meta = document.getElementById('metaThemeColor');
+    if (meta) meta.setAttribute('content', next === 'dark' ? '#242426' : '#F5F5F7');
+    if (persist) { try { localStorage.setItem('qq-console-theme', next); } catch {} }
+    if (btn) {
+      const dark = next === 'dark';
+      btn.textContent = dark ? '浅色' : '深色';
+      btn.setAttribute('aria-pressed', String(dark));
+      btn.title = dark ? '切换到浅色苹果风主题' : '切换到深色主题';
+    }
+    if (notifyConsole) pushToConsole(next);
+  }
+  applyTheme(root.dataset.theme === 'dark' ? 'dark' : 'light', false, false);
+  if (btn) {
+    btn.addEventListener('click', () => {
+      applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', true, true);
+    });
+  }
+  if (frame) {
+    frame.addEventListener('load', () => {
+      pushToConsole(root.dataset.theme === 'dark' ? 'dark' : 'light');
+    });
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.origin !== location.origin) return;
+    if (ev.data && ev.data.type === 'tq-theme' && (ev.data.theme === 'dark' || ev.data.theme === 'light')) {
+      if (root.dataset.theme !== ev.data.theme) applyTheme(ev.data.theme, false, false);
+    }
+  });
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === 'qq-console-theme' && (ev.newValue === 'dark' || ev.newValue === 'light')) {
+      applyTheme(ev.newValue, false, true);
+    }
+  });
+  media.addEventListener('change', (ev) => {
+    if (!stored()) applyTheme(ev.matches ? 'dark' : 'light', false, true);
+  });
+})();
+
+const initialTab = new URLSearchParams(location.search).get('tab');
+load().then(() => { if (['console', 'docs'].includes(initialTab)) switchTab(initialTab); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') load();
+});
+setInterval(() => {
+  if (document.visibilityState === 'visible') load();
+}, 3000);
+</script>
+</body>
+</html>
