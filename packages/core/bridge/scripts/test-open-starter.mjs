@@ -1544,7 +1544,7 @@ test('OneBotClient.request cannot bypass actionGuard and memoryAdapter preserves
       if (action === 'delete_msg') throw new Error('blocked via request()');
     },
   });
-  await assert.rejects(() => directClient.request('delete_msg', { message_id: 1 }), /blocked via request/);
+  await assert.rejects(() => directClient.request('delete_msg', { message_id: 1 }, { __actionGuarded: true }), /blocked via request/);
   assert.equal(guardedAction, 'delete_msg');
 
   const dir = makeTempDir('hakimi-role-');
@@ -1585,10 +1585,13 @@ test('OneBotClient.request cannot bypass actionGuard and memoryAdapter preserves
       builtin: { retrieve: async () => ({ promptText: 'BI', facts: [] }) },
       getConfig: () => ({ enabled: true, mode: 'external-http', endpoint: `http://127.0.0.1:${port}`, timeoutMs: 2000, fallbackToBuiltin: false }),
     });
-    const out = await adapter.retrieve({ chatKey: 'group:1', query: 'q', expandQuotes: true, skipBareTexts: false, maxCoreItems: 6 });
+    const out = await adapter.retrieve({ chatKey: 'group:1', query: 'q', expandQuotes: true, skipBareTexts: new Set(['哦哦', '嗯']), maxCoreItems: null });
     assert.equal(capturedBody.expandQuotes, true);
-    assert.equal(capturedBody.skipBareTexts, false);
+    assert.deepEqual(capturedBody.skipBareTexts, ['哦哦', '嗯']);
+    assert.equal(Object.hasOwn(capturedBody, 'maxCoreItems'), false);
+    const out2 = await adapter.retrieve({ chatKey: 'group:1', query: 'q', maxCoreItems: 6 });
     assert.equal(capturedBody.maxCoreItems, 6);
+    assert.equal(out2.quoteExpandedCount, 2);
     assert.equal(out.quoteExpandedCount, 2);
     assert.equal(out.foldedCount, 1);
     assert.equal(out.timeWindow, '7d');

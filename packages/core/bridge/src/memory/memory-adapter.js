@@ -187,8 +187,12 @@ export function createMemoryAdapter({ builtin = null, getConfig = () => ({}), lo
         maxItems: Number(params.maxItems) || 10,
         mode: String(params.mode || 'full'),
         ...(typeof params.expandQuotes === 'boolean' ? { expandQuotes: params.expandQuotes } : {}),
-        ...(typeof params.skipBareTexts === 'boolean' ? { skipBareTexts: params.skipBareTexts } : {}),
-        ...(Number.isFinite(Number(params.maxCoreItems)) ? { maxCoreItems: Number(params.maxCoreItems) } : {}),
+        ...(params.skipBareTexts instanceof Set || Array.isArray(params.skipBareTexts)
+          ? { skipBareTexts: Array.from(params.skipBareTexts).map(String) }
+          : (typeof params.skipBareTexts === 'boolean' ? { skipBareTexts: params.skipBareTexts } : {})),
+        ...(params.maxCoreItems != null && Number.isFinite(Number(params.maxCoreItems))
+          ? { maxCoreItems: Number(params.maxCoreItems) }
+          : {}),
       }, { apiKey: cfg.apiKey, timeoutMs: cfg.timeoutMs });
 
       stats.externalSuccess += 1;

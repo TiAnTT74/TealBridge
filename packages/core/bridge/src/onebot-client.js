@@ -701,6 +701,8 @@ export function normalizeOneBotConfig(raw = {}, legacy = {}) {
   };
 }
 
+const ACTION_GUARDED_SYM = Symbol('onebotActionGuarded');
+
 /**
  * 通用 OneBot v11 客户端与反向网关适配器
  */
@@ -1161,7 +1163,7 @@ export class OneBotClient extends EventEmitter {
    * 发送一个 OneBot v11 动作并返回原始信封 `{ status, retcode, data, wording, echo }`
    */
   async _ensureActionAllowed(action, params = {}, options = {}) {
-    if (!options || !options.__actionGuarded) {
+    if (!options || !options[ACTION_GUARDED_SYM]) {
       if (typeof this._actionGuard === 'function') {
         await this._actionGuard({ action, params, options: options || {} });
       }
@@ -1212,7 +1214,7 @@ export class OneBotClient extends EventEmitter {
   async call(action, params = {}, options = {}) {
     const safeOpts = options && typeof options === 'object' ? options : {};
     await this._ensureActionAllowed(action, params, safeOpts);
-    const response = await this.request(action, params, { ...safeOpts, __actionGuarded: true });
+    const response = await this.request(action, params, { ...safeOpts, [ACTION_GUARDED_SYM]: true });
     const ok = response?.status === 'ok' || response?.status === 'async' || response?.retcode === 0 || response?.retcode === 1;
     if (!ok || (typeof response?.retcode === 'number' && response.retcode !== 0 && response.retcode !== 1)) {
       throw new OneBotApiError(response, action);

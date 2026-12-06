@@ -8590,7 +8590,7 @@ function gameBrain() {
       || Boolean(options?.isOwner);
     if (botPermissions && key.startsWith('group:') && !isExplicitWake) {
       const gid = key.slice('group:'.length);
-      const autoRole = options?.isOwner ? 'owner' : 'autonomous';
+      const autoRole = 'autonomous';
       const autoPerm = botPermissions.checkAction({ action: 'autonomousSpeak', groupId: gid, role: autoRole });
       if (!autoPerm.allowed) {
         log(`[bot-permissions] 拦截群内自主插话 ${key} (${candidateReason}, role=${autoRole}): ${autoPerm.reason || '权限策略已禁止'}`);
@@ -10186,7 +10186,7 @@ function gameBrain() {
     actionGuard: ({ action, params, options }) => {
       if (!botPermissions) return;
       const cleanAction = String(action || '').replace(/^\/+/, '');
-      const baseAction = cleanAction.replace(/_async$/, '');
+      const baseAction = cleanAction.toLowerCase().replace(/(?:_async|_rate_limited)+$/g, '');
       const chatKey = String(options?.chatKey || '');
       const keyGroupMatch = /^group:(\d+)$/.exec(chatKey);
       const groupId = String(options?.groupId ?? params?.group_id ?? (keyGroupMatch ? keyGroupMatch[1] : '')).replace(/\D/g, '');
@@ -10211,7 +10211,8 @@ function gameBrain() {
       }
 
       const hasForwardSegment = Array.isArray(params?.message)
-        && params.message.some((seg) => seg && (seg.type === 'node' || seg.type === 'forward'));
+        ? params.message.some((seg) => seg && (seg.type === 'node' || seg.type === 'forward'))
+        : /\[CQ:(?:node|forward)\b/i.test(String(params?.message ?? ''));
       if (
         baseAction === 'send_group_forward_msg' ||
         baseAction === 'send_private_forward_msg' ||
