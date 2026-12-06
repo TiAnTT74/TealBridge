@@ -94,4 +94,4 @@ npm run install:plugin
 ## 进阶参考（按需查阅）
 
 - Windows 独立本地小号隔离与复杂防火墙/代理方案：[`../docs/guides/ADVANCED_ISOLATION.md`](../docs/guides/ADVANCED_ISOLATION.md)
-- 无损在线更新与 `.zip` 离线包导入：`npm run update:check` / `npm run update` 或控制台「📦 无损代码升级」面板。
+- 无损在线更新与 `.zip` 离线包导入：在仓库根目录运行 `npm run update:check:agy` / `npm run update:agy`（或进入 `pure-agy/bridge/` 执行 `npm run update:check` / `npm run update`），也可直接在控制台「📦 无损代码升级」面板操作。

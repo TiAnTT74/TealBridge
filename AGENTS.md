@@ -5,7 +5,7 @@
 0. **新老用户自识别与零基础一键接管协议（当用户只扔给你链接或压缩包时必须执行）**：
    - **先辨认新老用户（绝不盲目覆盖老目录）**：
      - 若用户递来的是 `.zip` 压缩包，先解压到一个**全新的独立目录**；先向用户确认一句（并主动查看同级/用户提供的旧路径）：**是全新安装，还是之前用过 V0.3~V0.7（旧版大肥鱼/天青/哈基米）或 V1.0.x 需要无损升级？**
-     - **情况 A（已是 `V1.0.x` 分离架构）**：停服务后直接执行 `npm run update` 或 `node packages/core/bridge/scripts/update-plugin.mjs --zip <新包路径>`，仅更新源码，不动 `data/` 与 `settings.json`。
+     - **情况 A（已是 `V1.0.x` 分离架构）**：停服务后在仓库根目录执行 `npm run update:agy` / `npm run update:dsh`（或进入 `<branch>/bridge/` 执行 `npm run update`，离线包传 `-- --zip <新包路径>`），仅更新源码，不动 `data/` 与 `settings.json`。
      - **情况 B（`V0.3 ~ V0.7` 旧版混放结构）**：**严禁覆盖旧目录**！严格按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步在新目录补环境并迁移旧 `bridge/` 下的 `config.json`、`state/`、`roles/`、`audio/` 至新版 `DATA_DIR`（旧 QQ/SnowLuma/NapCat 无需卸载重装，搬完后开机验证记忆、白名单与收发）。
      - **情况 C（全新安装）**：按下方环境补齐与启动步骤一气呵成跑通。
    - **禁止**因为系统缺少 `node`、`npm` 或 `git` 就直接中断并让小白用户自己折腾；Agent 应先替用户把前置环境补齐再继续。

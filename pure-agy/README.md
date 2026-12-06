@@ -23,7 +23,7 @@
   - **Antigravity CLI 无头接管**：支持按会话自动池化常驻、代理自动探测（控制台「🔍 自动探测可用代理」免开系统代理/TUN）、Windows 本地账户凭据隔离；
   - **Antigravity 客户端直连（懒人模式）** 与 **通用 OpenAI / DeepSeek / 本地 Ollama API Key 直连**（默认关闭）。
 - **严格隔离护栏**：运行期 `config.json`、`state/`、记忆库与人设卡统一写入 `pure-agy/data/`（`DATA_DIR`）；`agy-workspace/` 沙箱通过 `pre-tool-guard.mjs` 做应用层工具枚举与路径越界拦截。
-- **多协议 + 可插拔记忆**：支持 **OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI v2 / 通用 Webhook & WS**，内置 BM25 + SQLite 记忆及 `builtin` / `external-http` / `hybrid-append` 可插拔记忆插座，配套 **28 项安全回归测试（双工作区合计执行 56 次通过）**。
+- **多协议 + 可插拔记忆**：支持 **OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI v2 / 通用 Webhook & WS**，内置 BM25 + SQLite 记忆及 `builtin` / `external-http` / `hybrid-append` 可插拔记忆插座，配套 **29 项安全回归测试（双工作区合计执行 58 次通过）**。
 
 ---
 

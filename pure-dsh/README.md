@@ -25,7 +25,7 @@
 
 - **引擎路线**：纯 DSH（WorkBuddy 国内版 `workbuddy`）驱动，**无需安装 Antigravity，也无需系统代理**；默认模型 **`deepseek-v4.1-flash`**（`low` 思考），同时内置默认关闭的 **通用 OpenAI / DeepSeek API Key 直连**。
 - **代码/数据物理分离**：所有运行期 `config.json`、记忆库、`roles/` 与状态均写入 **`pure-dsh/data/`**（`DATA_DIR`），不污染 `bridge/` 源码树。
-- **多协议、安全与可插拔记忆**：完整支持 **OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI v2 / 通用 Webhook & WS**，内置 `allowAllWhenEmpty: false`、`qq-tool-restrict.mjs` 应用层拦截、大群防高频 `@` 熔断、0-Token 沉默判官（默认 `shadow`）、BM25 + SQLite FTS5 免 Ollama 记忆及 `builtin` / `external-http` / `hybrid-append` 可插拔记忆插座，配套 **28 项安全回归测试（全仓双工作区合计 56 次通过）**。
+- **多协议、安全与可插拔记忆**：完整支持 **OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI v2 / 通用 Webhook & WS**，内置 `allowAllWhenEmpty: false`、`qq-tool-restrict.mjs` 应用层拦截、大群防高频 `@` 熔断、0-Token 沉默判官（默认 `shadow`）、BM25 + SQLite FTS5 免 Ollama 记忆及 `builtin` / `external-http` / `hybrid-append` 可插拔记忆插座，配套 **29 项安全回归测试（全仓双工作区合计 58 次通过）**。
 
 ---
 

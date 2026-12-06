@@ -22,6 +22,10 @@
     "start:agy": "npm start --workspace=@tealbridge/pure-agy",
     "start:dsh": "npm start --workspace=@tealbridge/pure-dsh",
     "setup:dsh": "npm run setup:dsh --workspace=@tealbridge/pure-dsh",
-    "install:plugin": "npm run install:plugin --workspace=@tealbridge/pure-agy"
+    "install:plugin": "npm run install:plugin --workspace=@tealbridge/pure-agy",
+    "update:agy": "npm run update --workspace=@tealbridge/pure-agy",
+    "update:check:agy": "npm run update:check --workspace=@tealbridge/pure-agy",
+    "update:dsh": "npm run update --workspace=@tealbridge/pure-dsh",
+    "update:check:dsh": "npm run update:check --workspace=@tealbridge/pure-dsh"
   }
 }
