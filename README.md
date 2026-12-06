@@ -1,7 +1,7 @@
 # TealBridge · 青桥（QQ AI 陪伴与多协议 Agent 桥接底座） `V1.0`
 
 > 通用标准 **OneBot v11** + **多协议可插拔四通道**（OneBot v11 / Satori v1 / 腾讯官方 QQ Bot OpenAPI v2 / 通用 Webhook & WS）  
-> **Monorepo 核心统一维护** · **代码与用户数据物理分离** · **Fail-Closed 安全沙箱** · **大群高频 `@` 熔断护盾** · **0-Token 沉默判官** · **免 Ollama BM25 + SQLite 记忆** · **纯 Node 一键无损更新**
+> **Monorepo 核心统一维护** · **代码与用户数据物理分离** · **Fail-Closed 安全沙箱** · **大群高频 `@` 熔断护盾** · **0-Token 沉默判官** · **免 Ollama BM25 + 可插拔外部记忆插座** · **纯 Node 一键无损更新**
 
 <p align="center">
   <img src="docs/images/hero-banner.png" alt="TealBridge · 青桥" width="420" />
@@ -45,11 +45,13 @@ TealBridge 本身是 AI 大脑与社交规则引擎，通过标准 **OneBot v11 
 | **腾讯官方 QQ Bot（合规零封号）** | [QQ 开放平台 q.qq.com](https://q.qq.com) | 免第三方框架，支持 Ed25519 Webhook Challenge/验签回调与 OpenAPI v2 回复 |
 | **NapCatQQ（已停更 · 仅旧包兼容）** | 原 `NapNeko/NapCatQQ` 已归档 | 如手里已有存留整合包/社区镜像仍可通过 OneBot v11 兼容接入 |
 
-### 1. 安装依赖与一键验证
+### 1. 克隆仓库、安装依赖与一键验证
 
-推荐在**仓库根目录**一次性安装 Monorepo 共享依赖并运行全套离线测试（54 组单测与集成测试 + 脱敏扫描）：
+推荐先克隆仓库到本机，再在**仓库根目录**一次性安装 Monorepo 共享依赖并运行全套离线测试（54 组单测与集成测试 + 脱敏扫描）：
 
 ```powershell
+git clone https://github.com/TiAnTT74/TealBridge.git
+cd TealBridge
 npm install
 npm test
 npm run privacy-scan
@@ -85,7 +87,7 @@ npm start
   - [`通用猫娘伙伴.md`](packages/core/bridge/roles/%E9%80%9A%E7%94%A8%E7%8C%AB%E5%A8%98%E4%BC%99%E4%BC%B4.md)（温和贴心）
   - [`毒舌吐槽助手.md`](packages/core/bridge/roles/%E6%AF%92%E8%88%8C%E5%90%90%E6%A7%BD%E5%8A%A9%E6%89%8B.md)（嘴硬心软）
 - **云端第三方表情仓库默认关闭**（`socialV2.sticker.cloudSyncEnabled: false`），仅在你明确在控制台开启后才拉取外部仓库，开箱即保隐私。
-- **无需安装 Ollama**：记忆引擎已内置纯 JS **Okapi BM25 中英文分词 + SQLite FTS5**，零模型零显存即可召回长期记忆与跨群/跨端共享账本；有本地显卡后再按需开启 `bge-m3` 向量检索。
+- **无需安装 Ollama + 可插拔外部记忆插座**：记忆引擎已内置纯 JS **Okapi BM25 中英文分词 + SQLite FTS5**，零模型零显存即可召回长期记忆与跨群/跨端共享账本；有本地显卡后再按需开启 `bge-m3` 向量检索，也可在控制台「本地记忆库 → 可插拔记忆框架插座」一键切换 `builtin` / `external-http` / `hybrid-append` 对接外部 HTTP 记忆服务（超时/故障自动无感回退内置引擎）。
 - **静默后台运行**：Windows 日常使用推荐通过各分支下的 `client/open-client.vbs`、`client/start-client.bat` 或 `bridge/start-silent.vbs` 启动（仅 `start.bat` 为可见调试终端，桥接自身子进程探活与端口检测均已启用 `windowsHide: true`）。
 - **关于 `pure-agy` 网络代理指引**（**仅 `pure-agy` 控制台提供**）：只要代理软件在后台开着，**无需开启系统代理、也无需开启 TUN 虚拟网卡**，直接在 `pure-agy` 控制台「运行总览 → 代理端口」点 **「🔍 自动探测可用代理」** 即可自动扫出 `7890 / 7897 / 10809` 等本地混合端口并测通 Google 接口。
 
@@ -144,9 +146,26 @@ npm run update       # HTTPS + 白名单域名 + 重定向检查 + SHA-256 校�
 
 > 以下预览截图均采集自 **`V1.0` 脱敏演示环境**（仅展示控制台与客户端布局，不含任何真实账号、主机信息或私密数据）。
 
-- 控制台总览（运行状态、OneBot 接入、Proxy 探测与模型轮换）：`docs/images/console-overview.png`
-- 接入向导（OneBot v11 协议选择与配置扫描）：`docs/images/onebot-wizard.png`
-- 桌面客户端控制面板（主进程管理、服务看护与模块模型概览）：`docs/images/client-services.png`
+<details open>
+<summary><strong>1. 控制台运行总览</strong>（运行状态、OneBot 接入、Proxy 探测与模型轮换）</summary>
+
+![控制台运行总览](docs/images/console-overview.png)
+
+</details>
+
+<details>
+<summary><strong>2. OneBot v11 接入向导</strong>（协议端预设选择与本机配置一键扫描）</summary>
+
+![OneBot v11 接入向导](docs/images/onebot-wizard.png)
+
+</details>
+
+<details>
+<summary><strong>3. 桌面客户端控制面板</strong>（主进程管理、服务看护与模块模型概览）</summary>
+
+![桌面客户端控制面板](docs/images/client-services.png)
+
+</details>
 
 ![TealBridge 控制台总览](docs/images/console-overview.png)
 ![TealBridge OneBot 接入向导](docs/images/onebot-wizard.png)
