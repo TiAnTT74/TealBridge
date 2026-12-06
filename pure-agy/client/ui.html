@@ -983,6 +983,43 @@ async function applyClientUpdate(btnEl) {
   }
 }
 
+function buildModUpdatePrompt(loc = {}, remote = null) {
+  const rawRepo = String(remote?.repo || loc?.repo || 'TiAnTT74/TealBridge').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  const repoSlug = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'TiAnTT74/TealBridge';
+  const repoUrl = `https://github.com/${repoSlug}.git`;
+  const branch = String(remote?.branch || 'main').trim() || 'main';
+  const localVer = `V${loc?.displayVersion || '1.0'}${loc?.shortSha ? ' · ' + loc.shortSha : ''}`;
+  const remoteLine = remote?.shortSha ? `\n- 目标上游最新提交：${remote.shortSha}${remote.commitMessage ? '（' + remote.commitMessage + '）' : ''}` : '';
+  return `我当前目录里的 TealBridge 项目可能包含我自己魔改/新增的代码逻辑，不能用覆盖式热更新直接抹掉。请按以下信息帮我和官方仓库对比并无损合并更新：
+- 官方 Git 仓库：${repoUrl}（分支：${branch}）
+- 我当前本地版本：${localVer}${remoteLine}
+
+请你按下面步骤执行：
+1. 先不要覆盖任何文件！先检查当前目录是否有 .git 与未提交改动；如果是压缩包解压、没有 .git，可临时克隆或对比上游最新仓库与我本地源码的 diff，列出「我魔改过的文件」和「上游新增/修复的内容」；
+2. 完整保留我的 data/（config.json、记忆库、人设卡、白名单）、client/settings.json 以及我自己改过/新增的魔改逻辑，只把上游的修复与新功能合并进来；遇到代码冲突先把改动对比列给我确认再写；
+3. 如果我原本启用了 Windows 独立账户隔离（如 TealBridge-Bridge / Hakimi-Bridge），严禁切换回桌面主号运行，合并后保持隔离运行并在仓库根目录跑通 npm install 与 npm test。`;
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+}
+
 async function openUpdateModal() {
   const mask = document.createElement('div');
   mask.className = 'picker-mask';
@@ -1004,6 +1041,41 @@ async function openUpdateModal() {
   card.appendChild(mainLine);
   card.appendChild(subLine);
   box.appendChild(card);
+
+  const modBox = document.createElement('details');
+  modBox.style.cssText = 'margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--tile);border:1px solid var(--line);';
+  const modSummary = document.createElement('summary');
+  modSummary.style.cssText = 'cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-strong);user-select:none;';
+  modSummary.textContent = '🔀 魔改更新（改过源码？点此复制发给 AI 对比合并）';
+  const modDesc = document.createElement('div');
+  modDesc.style.cssText = 'font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.55;';
+  modDesc.textContent = '如果自己改过官方源码，切勿点下方「立即无损更新」以免被覆盖；直接复制下方整段（含 Git 仓库地址）扔给 AI 即可对比合并：';
+  const modTa = document.createElement('textarea');
+  modTa.className = 'diag-textarea';
+  modTa.readOnly = true;
+  modTa.style.cssText = 'height:126px;margin-top:8px;font-size:11.5px;';
+  modTa.value = buildModUpdatePrompt({}, null);
+  const modCopyBtn = document.createElement('button');
+  modCopyBtn.type = 'button';
+  modCopyBtn.className = 'pill-btn session-on';
+  modCopyBtn.style.cssText = 'margin-top:8px;width:100%;padding:7px 10px;';
+  modCopyBtn.textContent = '📋 一键复制魔改合并提示词（含 Git 仓库）';
+  modCopyBtn.onclick = async () => {
+    const ok = await copyTextToClipboard(modTa.value);
+    if (ok) {
+      toast('已复制魔改更新提示词与 Git 仓库地址，直接粘贴给 AI 即可');
+    } else {
+      modBox.open = true;
+      modTa.focus();
+      modTa.select();
+      toast('自动复制受限，已选中上方文本，请按 Ctrl+C 复制');
+    }
+  };
+  modBox.appendChild(modSummary);
+  modBox.appendChild(modDesc);
+  modBox.appendChild(modTa);
+  modBox.appendChild(modCopyBtn);
+  box.appendChild(modBox);
 
   const acts = document.createElement('div');
   acts.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
@@ -1043,6 +1115,7 @@ async function openUpdateModal() {
       if (!document.body.contains(mask)) return;
       syncUpdateUI(res);
       const loc = res.local || {};
+      modTa.value = buildModUpdatePrompt(loc, res.remote || null);
       const locText = `当前本地：V${loc.displayVersion || '1.0'}${loc.shortSha ? ' · ' + loc.shortSha : ''}${loc.repo ? '（' + loc.repo + '）' : ''}`;
       if (!res.ok || res.error) {
         mainLine.textContent = '⚠️ 检查更新未完成';
@@ -2094,21 +2167,7 @@ async function copyDiagBundle() {
       toast('生成诊断失败：' + (res.error || '空响应'), true);
       return;
     }
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(res.text);
-      copied = true;
-    } catch {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = res.text;
-        ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch {}
-    }
+    const copied = await copyTextToClipboard(res.text);
     if (copied) {
       toast(`已复制脱敏诊断摘要（${res.lineCount} 行 · 已过滤密钥/路径）`);
       return;
