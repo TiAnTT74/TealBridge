@@ -295,39 +295,53 @@ public sealed class IsolationProgressForm : Form {
 
   public IsolationProgressForm(string botFull) {
     this.Text = "\u6b63\u5728\u914d\u7f6e\u8d26\u6237\u9694\u79bb\u4e0e\u91cd\u65b0\u767b\u5f55";
-    this.Size = new Size(560, 400);
-    this.MinimumSize = new Size(480, 340);
     this.StartPosition = FormStartPosition.CenterScreen;
     this.FormBorderStyle = FormBorderStyle.Sizable;
     this.MaximizeBox = false;
     this.ShowInTaskbar = true;
     this.BackColor = Color.White;
     this.Font = new Font("Microsoft YaHei UI", 9.5f);
+    float s = 1.0f;
+    using (var g = this.CreateGraphics()) { s = Math.Max(1.0f, g.DpiX / 96f); }
+    int w = (int)Math.Round(600 * s);
+    int h = (int)Math.Round(440 * s);
+    this.Size = new Size(w, h);
+    this.MinimumSize = new Size((int)Math.Round(500 * s), (int)Math.Round(360 * s));
+
+    var tlp = new TableLayoutPanel();
+    tlp.Dock = DockStyle.Fill;
+    tlp.ColumnCount = 1;
+    tlp.RowCount = 5;
+    tlp.Padding = new Padding((int)Math.Round(18 * s), (int)Math.Round(14 * s), (int)Math.Round(18 * s), (int)Math.Round(14 * s));
+    tlp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+    tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+    tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+    tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+    tlp.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+    tlp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
     var lblHead = new Label();
     lblHead.Text = "\u76ee\u6807\u9694\u79bb\u8d26\u6237\uff1a" + botFull;
     lblHead.Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
-    lblHead.Location = new Point(18, 14);
-    lblHead.Size = new Size(506, 24);
-    lblHead.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-    this.Controls.Add(lblHead);
+    lblHead.AutoSize = true;
+    lblHead.Margin = new Padding(0, 0, 0, (int)Math.Round(6 * s));
+    tlp.Controls.Add(lblHead, 0, 0);
 
     this.lblStatus = new Label();
     this.lblStatus.Text = "\u51c6\u5907\u5f00\u59cb...";
     this.lblStatus.ForeColor = Color.FromArgb(40, 72, 130);
-    this.lblStatus.Location = new Point(18, 42);
-    this.lblStatus.Size = new Size(506, 22);
-    this.lblStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-    this.Controls.Add(this.lblStatus);
+    this.lblStatus.AutoSize = true;
+    this.lblStatus.Margin = new Padding(0, 0, 0, (int)Math.Round(8 * s));
+    tlp.Controls.Add(this.lblStatus, 0, 1);
 
     this.bar = new ProgressBar();
-    this.bar.Location = new Point(18, 68);
-    this.bar.Size = new Size(506, 18);
+    this.bar.Dock = DockStyle.Fill;
+    this.bar.Height = (int)Math.Round(18 * s);
     this.bar.Minimum = 0;
     this.bar.Maximum = 100;
     this.bar.Value = 5;
-    this.bar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-    this.Controls.Add(this.bar);
+    this.bar.Margin = new Padding(0, 0, 0, (int)Math.Round(10 * s));
+    tlp.Controls.Add(this.bar, 0, 2);
 
     this.txtLog = new TextBox();
     this.txtLog.Multiline = true;
@@ -335,19 +349,20 @@ public sealed class IsolationProgressForm : Form {
     this.txtLog.ScrollBars = ScrollBars.Vertical;
     this.txtLog.BackColor = Color.FromArgb(247, 249, 252);
     this.txtLog.Font = new Font("Consolas", 9f);
-    this.txtLog.Location = new Point(18, 96);
-    this.txtLog.Size = new Size(506, 204);
-    this.txtLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-    this.Controls.Add(this.txtLog);
+    this.txtLog.Dock = DockStyle.Fill;
+    this.txtLog.Margin = new Padding(0, 0, 0, (int)Math.Round(12 * s));
+    tlp.Controls.Add(this.txtLog, 0, 3);
 
     this.btnClose = new Button();
     this.btnClose.Text = "\u6b63\u5728\u6267\u884c\uff0c\u8bf7\u52ff\u5173\u95ed...";
     this.btnClose.Enabled = false;
-    this.btnClose.Location = new Point(374, 312);
-    this.btnClose.Size = new Size(150, 34);
-    this.btnClose.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+    this.btnClose.AutoSize = true;
+    this.btnClose.MinimumSize = new Size((int)Math.Round(150 * s), (int)Math.Round(34 * s));
+    this.btnClose.Padding = new Padding((int)Math.Round(12 * s), (int)Math.Round(4 * s), (int)Math.Round(12 * s), (int)Math.Round(4 * s));
+    this.btnClose.Anchor = AnchorStyles.Right;
     this.btnClose.Click += delegate { this.Close(); };
-    this.Controls.Add(this.btnClose);
+    tlp.Controls.Add(this.btnClose, 0, 4);
+    this.Controls.Add(tlp);
 
     this.FormClosing += delegate(object sender, FormClosingEventArgs e) {
       if (!this.finished && e.CloseReason == CloseReason.UserClosing) e.Cancel = true;
@@ -515,7 +530,6 @@ public static class IsolationUiHelper {
 
     var form = new Form();
     form.Text = "Windows \u72ec\u7acb\u8d26\u6237\u9694\u79bb\u4e0e\u91cd\u65b0\u767b\u5f55\u5411\u5bfc";
-    form.Size = new Size(510, 445);
     form.FormBorderStyle = FormBorderStyle.FixedDialog;
     form.MaximizeBox = false;
     form.MinimizeBox = true;
@@ -523,32 +537,60 @@ public static class IsolationUiHelper {
     form.ShowInTaskbar = true;
     form.BackColor = Color.White;
     form.Font = new Font("Microsoft YaHei UI", 9.5f);
+    form.AutoSize = true;
+    form.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+    float s = 1.0f;
+    using (var g = form.CreateGraphics()) { s = Math.Max(1.0f, g.DpiX / 96f); }
+    int colRightW = (int)Math.Round(390 * s);
+    int fullSpanW = (int)Math.Round(530 * s);
+    int padH = (int)Math.Round(22 * s);
+    int padV = (int)Math.Round(18 * s);
+    int gapSm = (int)Math.Round(6 * s);
+    int gapMd = (int)Math.Round(10 * s);
+
+    var tlp = new TableLayoutPanel();
+    tlp.AutoSize = true;
+    tlp.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+    tlp.ColumnCount = 2;
+    tlp.Padding = new Padding(padH, padV, padH, padV);
+    tlp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+    tlp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
     var lblTitle = new Label();
     lblTitle.Text = "Windows \u72ec\u7acb\u8d26\u6237\u9694\u79bb\u4e0e\u91cd\u65b0\u767b\u5f55\u5411\u5bfc";
     lblTitle.Font = new Font("Microsoft YaHei UI", 11.5f, FontStyle.Bold);
-    lblTitle.Location = new Point(22, 16);
-    lblTitle.Size = new Size(452, 26);
-    form.Controls.Add(lblTitle);
+    lblTitle.AutoSize = true;
+    lblTitle.MaximumSize = new Size(fullSpanW, 0);
+    lblTitle.Margin = new Padding(0, 0, 0, gapSm);
+    tlp.Controls.Add(lblTitle, 0, 0);
+    tlp.SetColumnSpan(lblTitle, 2);
 
     var lblSub = new Label();
     lblSub.Text = "\u5207\u6362/\u65b0\u5efa\u72ec\u7acb\u672c\u5730\u8d26\u6237\uff0c\u5e76\u53ef\u91cd\u65b0\u767b\u5f55 Google \u8d26\u53f7\uff08\u5bc6\u7801\u4ec5\u5185\u5b58\u4f20\u9012\u3001\u7edd\u4e0d\u843d\u76d8\uff09";
     lblSub.ForeColor = Color.FromArgb(95, 105, 120);
-    lblSub.Font = new Font("Microsoft YaHei UI", 8.5f);
-    lblSub.Location = new Point(22, 46);
-    lblSub.Size = new Size(452, 34);
-    form.Controls.Add(lblSub);
+    lblSub.Font = new Font("Microsoft YaHei UI", 8.8f);
+    lblSub.AutoSize = true;
+    lblSub.MaximumSize = new Size(fullSpanW, 0);
+    lblSub.Margin = new Padding(0, 0, 0, gapMd);
+    tlp.Controls.Add(lblSub, 0, 1);
+    tlp.SetColumnSpan(lblSub, 2);
 
     var lblUser = new Label();
     lblUser.Text = "\u9694\u79bb\u672c\u5730\u8d26\u6237\uff1a";
-    lblUser.Location = new Point(22, 92);
-    lblUser.Size = new Size(125, 24);
-    form.Controls.Add(lblUser);
+    lblUser.AutoSize = true;
+    lblUser.Anchor = AnchorStyles.Left;
+    lblUser.Margin = new Padding(0, gapSm, gapMd, gapSm);
+    tlp.Controls.Add(lblUser, 0, 2);
+
+    var pnlUser = new FlowLayoutPanel();
+    pnlUser.AutoSize = true;
+    pnlUser.WrapContents = false;
+    pnlUser.Margin = new Padding(0, 2, 0, 2);
 
     var cmbUser = new ComboBox();
     cmbUser.DropDownStyle = ComboBoxStyle.DropDown;
-    cmbUser.Location = new Point(150, 89);
-    cmbUser.Size = new Size(320, 26);
+    cmbUser.Width = (int)Math.Round(240 * s);
     var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     if (!string.IsNullOrEmpty(defaultUser)) {
       cmbUser.Items.Add(defaultUser);
@@ -560,94 +602,146 @@ public static class IsolationUiHelper {
       }
     }
     cmbUser.Text = defaultUser ?? "";
-    form.Controls.Add(cmbUser);
+    pnlUser.Controls.Add(cmbUser);
+
+    var btnSwitchUser = new Button();
+    btnSwitchUser.Text = "\u5207\u6362 / \u65b0\u5efa\u8d26\u6237";
+    btnSwitchUser.AutoSize = true;
+    btnSwitchUser.MinimumSize = new Size((int)Math.Round(132 * s), (int)Math.Round(28 * s));
+    btnSwitchUser.Margin = new Padding(gapSm, 0, 0, 0);
+    pnlUser.Controls.Add(btnSwitchUser);
+    tlp.Controls.Add(pnlUser, 1, 2);
 
     var lblUserHint = new Label();
-    lblUserHint.Font = new Font("Microsoft YaHei UI", 8.2f);
-    lblUserHint.Location = new Point(150, 118);
-    lblUserHint.Size = new Size(322, 20);
-    form.Controls.Add(lblUserHint);
+    lblUserHint.Font = new Font("Microsoft YaHei UI", 8.5f);
+    lblUserHint.AutoSize = true;
+    lblUserHint.MaximumSize = new Size(colRightW, 0);
+    lblUserHint.Margin = new Padding(0, 0, 0, gapMd);
+    tlp.Controls.Add(lblUserHint, 1, 3);
 
     var lblProxy = new Label();
     lblProxy.Text = "\u4ee3\u7406\u5730\u5740\uff08\u9009\u586b\uff09\uff1a";
-    lblProxy.Location = new Point(22, 146);
-    lblProxy.Size = new Size(125, 24);
-    form.Controls.Add(lblProxy);
+    lblProxy.AutoSize = true;
+    lblProxy.Anchor = AnchorStyles.Left;
+    lblProxy.Margin = new Padding(0, gapSm, gapMd, gapSm);
+    tlp.Controls.Add(lblProxy, 0, 4);
 
     var txtProxy = new TextBox();
     txtProxy.Text = defaultProxy ?? "";
-    txtProxy.Location = new Point(150, 143);
-    txtProxy.Size = new Size(320, 26);
-    form.Controls.Add(txtProxy);
+    txtProxy.Width = colRightW;
+    txtProxy.Margin = new Padding(0, 2, 0, gapMd);
+    tlp.Controls.Add(txtProxy, 1, 4);
 
     var lblPwd = new Label();
     lblPwd.Text = "Windows \u5bc6\u7801\uff1a";
-    lblPwd.Location = new Point(22, 184);
-    lblPwd.Size = new Size(125, 24);
-    form.Controls.Add(lblPwd);
+    lblPwd.AutoSize = true;
+    lblPwd.Anchor = AnchorStyles.Left;
+    lblPwd.Margin = new Padding(0, gapSm, gapMd, gapSm);
+    tlp.Controls.Add(lblPwd, 0, 5);
+
+    var pnlPwd = new FlowLayoutPanel();
+    pnlPwd.AutoSize = true;
+    pnlPwd.WrapContents = false;
+    pnlPwd.Margin = new Padding(0, 2, 0, gapMd);
 
     var txtPwd = new TextBox();
     txtPwd.UseSystemPasswordChar = true;
-    txtPwd.Location = new Point(150, 181);
-    txtPwd.Size = new Size(228, 26);
-    form.Controls.Add(txtPwd);
+    txtPwd.Width = (int)Math.Round(270 * s);
+    pnlPwd.Controls.Add(txtPwd);
 
     var chkShow = new CheckBox();
     chkShow.Text = "\u663e\u793a\u5bc6\u7801";
-    chkShow.Location = new Point(386, 183);
-    chkShow.Size = new Size(92, 24);
+    chkShow.AutoSize = true;
+    chkShow.Margin = new Padding(gapSm, (int)Math.Round(4 * s), 0, 0);
     chkShow.CheckedChanged += delegate {
       txtPwd.UseSystemPasswordChar = !chkShow.Checked;
     };
-    form.Controls.Add(chkShow);
+    pnlPwd.Controls.Add(chkShow);
+    tlp.Controls.Add(pnlPwd, 1, 5);
 
     var lblPwd2 = new Label();
     lblPwd2.Text = "\u786e\u8ba4\u65b0\u5bc6\u7801\uff1a";
-    lblPwd2.Location = new Point(22, 222);
-    lblPwd2.Size = new Size(125, 24);
-    form.Controls.Add(lblPwd2);
+    lblPwd2.AutoSize = true;
+    lblPwd2.Anchor = AnchorStyles.Left;
+    lblPwd2.Margin = new Padding(0, gapSm, gapMd, gapSm);
+    tlp.Controls.Add(lblPwd2, 0, 6);
 
     var txtPwd2 = new TextBox();
     txtPwd2.UseSystemPasswordChar = true;
-    txtPwd2.Location = new Point(150, 219);
-    txtPwd2.Size = new Size(228, 26);
-    form.Controls.Add(txtPwd2);
+    txtPwd2.Width = (int)Math.Round(270 * s);
+    txtPwd2.Margin = new Padding(0, 2, 0, gapMd);
     chkShow.CheckedChanged += delegate {
       txtPwd2.UseSystemPasswordChar = !chkShow.Checked;
     };
+    tlp.Controls.Add(txtPwd2, 1, 6);
 
-    var chkLogin = new CheckBox();
-    chkLogin.Text = "\u5f39\u51fa\u72ec\u7acb Google OAuth \u767b\u5f55\u5c0f\u7a97\uff08\u5207\u6362 Google \u8d26\u53f7 / \u91cd\u65b0\u767b\u5f55\uff09";
-    chkLogin.Checked = allowLoginChoice && defaultDoLogin;
-    chkLogin.Visible = allowLoginChoice;
-    chkLogin.Location = new Point(22, 258);
-    chkLogin.Size = new Size(452, 26);
-    form.Controls.Add(chkLogin);
+    var lblLoginNote = new Label();
+    lblLoginNote.Text = "\u63d0\u793a\uff1a\u70b9\u51fb [\u53bb\u767b\u5f55 / \u5207\u6362 Google \u8d26\u53f7] \u540e\u4f1a\u5f39\u51fa\u7ec8\u7aef\u767b\u5f55\u7a97\uff1b\u82e5\u91cc\u9762\u9ed8\u8ba4\u8fd8\u662f\u65e7\u53f7\uff0c\u53ef\u8f93\u5165 /login \u6216\u5728\u83dc\u5355\u91cc\u5207\u6362\u65b0\u7684 Google \u8d26\u53f7\u3002";
+    lblLoginNote.ForeColor = Color.FromArgb(65, 80, 105);
+    lblLoginNote.Font = new Font("Microsoft YaHei UI", 8.5f);
+    lblLoginNote.AutoSize = true;
+    lblLoginNote.MaximumSize = new Size(fullSpanW, 0);
+    lblLoginNote.Visible = allowLoginChoice;
+    lblLoginNote.Margin = new Padding(0, 0, 0, gapSm);
+    tlp.Controls.Add(lblLoginNote, 0, 7);
+    tlp.SetColumnSpan(lblLoginNote, 2);
 
     var lblErr = new Label();
     lblErr.ForeColor = Color.FromArgb(196, 43, 28);
     lblErr.Font = new Font("Microsoft YaHei UI", 8.8f);
-    lblErr.Location = new Point(22, 290);
-    lblErr.Size = new Size(452, 42);
-    form.Controls.Add(lblErr);
+    lblErr.AutoSize = true;
+    lblErr.MaximumSize = new Size(fullSpanW, 0);
+    lblErr.Margin = new Padding(0, 2, 0, gapMd);
+    tlp.Controls.Add(lblErr, 0, 8);
+    tlp.SetColumnSpan(lblErr, 2);
 
-    var btnOk = new Button();
-    btnOk.Text = "\u5f00\u59cb\u6267\u884c";
-    btnOk.BackColor = Color.FromArgb(22, 119, 255);
-    btnOk.ForeColor = Color.White;
-    btnOk.FlatStyle = FlatStyle.Flat;
-    btnOk.Location = new Point(268, 346);
-    btnOk.Size = new Size(116, 36);
-    form.Controls.Add(btnOk);
+    var pnlBtns = new FlowLayoutPanel();
+    pnlBtns.FlowDirection = FlowDirection.RightToLeft;
+    pnlBtns.Dock = DockStyle.Fill;
+    pnlBtns.AutoSize = true;
+    pnlBtns.WrapContents = false;
+    pnlBtns.Margin = new Padding(0, gapSm, 0, 0);
 
     var btnCancel = new Button();
     btnCancel.Text = "\u53d6\u6d88";
-    btnCancel.Location = new Point(392, 346);
-    btnCancel.Size = new Size(80, 36);
+    btnCancel.AutoSize = true;
+    btnCancel.MinimumSize = new Size((int)Math.Round(80 * s), (int)Math.Round(34 * s));
+    btnCancel.Padding = new Padding((int)Math.Round(10 * s), 0, (int)Math.Round(10 * s), 0);
     btnCancel.DialogResult = DialogResult.Cancel;
-    form.Controls.Add(btnCancel);
+    pnlBtns.Controls.Add(btnCancel);
 
-    form.AcceptButton = btnOk;
+    var btnConfigOnly = new Button();
+    btnConfigOnly.Text = allowLoginChoice
+      ? "\u4ec5\u5207\u6362 / \u4fdd\u5b58\u672c\u5730\u8d26\u6237"
+      : "\u786e\u8ba4\u5207\u6362 / \u4fdd\u5b58\u8d26\u6237";
+    btnConfigOnly.AutoSize = true;
+    btnConfigOnly.MinimumSize = new Size((int)Math.Round(150 * s), (int)Math.Round(34 * s));
+    btnConfigOnly.Padding = new Padding((int)Math.Round(12 * s), 0, (int)Math.Round(12 * s), 0);
+    btnConfigOnly.Margin = new Padding(0, 0, gapSm, 0);
+    if (!allowLoginChoice) {
+      btnConfigOnly.BackColor = Color.FromArgb(22, 119, 255);
+      btnConfigOnly.ForeColor = Color.White;
+      btnConfigOnly.FlatStyle = FlatStyle.Flat;
+    }
+    pnlBtns.Controls.Add(btnConfigOnly);
+
+    var btnGoLogin = new Button();
+    btnGoLogin.Text = "\u53bb\u767b\u5f55 / \u5207\u6362 Google \u8d26\u53f7";
+    btnGoLogin.BackColor = Color.FromArgb(22, 119, 255);
+    btnGoLogin.ForeColor = Color.White;
+    btnGoLogin.FlatStyle = FlatStyle.Flat;
+    btnGoLogin.AutoSize = true;
+    btnGoLogin.MinimumSize = new Size((int)Math.Round(190 * s), (int)Math.Round(34 * s));
+    btnGoLogin.Padding = new Padding((int)Math.Round(14 * s), 0, (int)Math.Round(14 * s), 0);
+    btnGoLogin.Margin = new Padding(0, 0, gapSm, 0);
+    btnGoLogin.Visible = allowLoginChoice;
+    if (allowLoginChoice) pnlBtns.Controls.Add(btnGoLogin);
+
+    tlp.Controls.Add(pnlBtns, 0, 9);
+    tlp.SetColumnSpan(pnlBtns, 2);
+    form.Controls.Add(tlp);
+
+    form.AcceptButton = allowLoginChoice ? btnGoLogin : btnConfigOnly;
     form.CancelButton = btnCancel;
 
     MethodInvoker syncMode = delegate {
@@ -667,7 +761,24 @@ public static class IsolationUiHelper {
     cmbUser.SelectedIndexChanged += delegate { syncMode(); };
     syncMode();
 
-    btnOk.Click += delegate {
+    btnSwitchUser.Click += delegate {
+      string cur = (cmbUser.Text ?? "").Trim();
+      if (cmbUser.Items.Count > 1) {
+        int curIdx = -1;
+        for (int i = 0; i < cmbUser.Items.Count; i++) {
+          if (string.Equals(Convert.ToString(cmbUser.Items[i]), cur, StringComparison.OrdinalIgnoreCase)) { curIdx = i; break; }
+        }
+        int nextIdx = (curIdx + 1) % cmbUser.Items.Count;
+        cmbUser.Text = Convert.ToString(cmbUser.Items[nextIdx]);
+      } else {
+        string baseName = string.IsNullOrEmpty(defaultUser) ? "TianQing" : defaultUser;
+        cmbUser.Text = string.Equals(cur, baseName, StringComparison.OrdinalIgnoreCase) ? (baseName + "2") : baseName;
+      }
+      cmbUser.Focus();
+      cmbUser.SelectAll();
+    };
+
+    Action<bool> handleSubmit = delegate(bool wantLogin) {
       lblErr.Text = "";
       string u = (cmbUser.Text ?? "").Trim();
       string px = (txtProxy.Text ?? "").Trim();
@@ -719,7 +830,7 @@ public static class IsolationUiHelper {
       res.Confirmed = true;
       res.BotUser = u;
       res.ProxyUrl = px;
-      res.DoLogin = allowLoginChoice && chkLogin.Checked;
+      res.DoLogin = allowLoginChoice && wantLogin;
       res.Password = sec;
       txtPwd.Text = "";
       txtPwd2.Text = "";
@@ -727,7 +838,12 @@ public static class IsolationUiHelper {
       form.Close();
     };
 
+    btnGoLogin.Click += delegate { handleSubmit(true); };
+    btnConfigOnly.Click += delegate { handleSubmit(false); };
+
     form.Shown += delegate {
+      Rectangle wa = Screen.FromControl(form).WorkingArea;
+      form.Location = new Point(wa.Left + Math.Max(0, (wa.Width - form.Width) / 2), wa.Top + Math.Max(0, (wa.Height - form.Height) / 2));
       ForceForeground(form, true);
       HideConsoleWindow();
       txtPwd.Focus();
