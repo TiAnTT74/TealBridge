@@ -9,20 +9,27 @@
 
 ---
 
-## 🚀 懒人最快用法：直接把链接扔给 AI（Node.js / Git 都不用提前装）
+## 🚀 懒人最快用法：直接把链接或压缩包扔给 AI（新老用户通用，不用自己装环境）
 
-如果你电脑上装了任意 AI 编程助手（如 **Antigravity / WorkBuddy / Cursor / Trae / Claude Code**），**不用自己查命令、也不用提前装 Node.js 和 Git**，直接对 AI 说这一句：
+无论你是**全新安装**还是**老版本升级**，也**不用提前装 Node.js 和 Git**，把 GitHub 链接或下载好的压缩包（/解压文件夹）直接扔给任意 AI 编程助手（**Antigravity / WorkBuddy / Cursor / Trae / Claude Code**），对它说：
 
 ```text
-帮我安装并启动这个项目：https://github.com/TiAnTT74/TealBridge
+帮我安装（或升级）并启动这个项目：https://github.com/TiAnTT74/TealBridge
 ```
+*(如果是直接发压缩包给 AI，说「帮我安装并启动这个压缩包里的 TealBridge，如果我电脑里有老版本请帮我识别迁移」即可)*
 
 <details>
-<summary>🤖 给接手本链接的 AI 助手（Zero-Input Auto-Install Protocol · 展开执行标准）</summary>
+<summary>🤖 给接手本链接/压缩包的 AI 助手（新老用户自识别 + 零基础安装协议 · 展开执行标准）</summary>
 
-当用户只发来本仓库链接或目录、未预装运行环境时，AI 应按以下顺序**自动帮用户装好并启动**，不要直接抛出缺失命令让小白自己去装：
+当用户只发来本仓库链接、压缩包（`.zip`）或文件夹时，AI 应按以下顺序**自主识别身份、补齐环境并完成安装或无损迁移**：
 
-1. **检查并自动安装 Node.js（要求 `>= 22.13.0`）**：
+0. **先处理压缩包并一句话辨认新老用户（严禁盲目覆盖老目录）**：
+   - 若用户发来的是 `.zip` 压缩包，先用 `Expand-Archive` / `unzip` 解压到一个**全新的独立目录**（不要覆盖任何已有旧目录）。
+   - 动手前先用大白话确认一次：*「请问你是**全新安装**，还是之前装过**老版本（大肥鱼 / 天青 / 哈基米 V0.3~V0.7 或 V1.0.x）**需要保留原有记忆、人设和白名单？如果是老用户，把旧目录路径发我（或告诉我大概位置我帮你找）。」*
+   - **识别到老用户时自动分流**：
+     - 若旧目录已是 `V1.0.x`（`pure-agy/` 或 `pure-dsh/` + `data/` 分离结构）：停掉旧服务后，直接用 `npm run update` 或 `node packages/core/bridge/scripts/update-plugin.mjs --zip <新包路径>` 无损替换源码，保留全部 `data/` 与 `client/settings.json`；
+     - 若旧目录为 `V0.3 ~ V0.7`（`bridge/` 内代码与 `state/` 混放、或含 `@snowluma` / `dist-pack`）：**绝不覆盖旧目录**！严格按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步执行（停旧服务不重装 QQ → 全新目录补齐 Node.js 并 `npm install` → 留时间戳备份并搬迁 `config.json` / `state/` / `roles/` / `audio/` 至新版 `data/`、更新 MCP 指向 → 开机核对记忆条数并实测收发）。
+1. **检查并自动安装 Node.js（要求 `>= 22.13.0`，新老用户均需）**：
    - 先执行 `node -v`；若不存在或版本 `< 22.13.0`：
      - **Windows**：执行 `winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements`；安装完成后**立即在当前 PowerShell 刷新环境变量**（否则同会话仍会报找不到 `node`）：
        ```powershell
@@ -31,21 +38,21 @@
        （若无 `winget`，提示用户打开 `https://nodejs.org/zh-cn` 下载 LTS 安装包并一路下一步）
      - **macOS**：`brew install node@22`（或引导从 `https://nodejs.org/` 安装 `.pkg`）
      - **Linux**：`nvm install 22` / `fnm install 22` 或 NodeSource 22.x
-2. **获取代码（有 Git 用 Git，没 Git 直接下 ZIP，无需卡在装 Git 上）**：
-   - 先执行 `git --version`；若用户尚未下载仓库：
+2. **获取代码（有 Git 用 Git，没 Git 用 ZIP，已发压缩包可跳过）**：
+   - 先执行 `git --version`；若用户只给了链接、尚未下载代码：
      - 已装 Git：`git clone https://github.com/TiAnTT74/TealBridge.git`
-     - **未装 Git**：可直接跳过 Git，用压缩包拉取并解压到用户指定目录（或装 Git：`winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements` 后刷新 `PATH`）：
+     - **未装 Git**：可直接跳过 Git，用压缩包拉取并解压到全新目录（或装 Git：`winget install -e --id Git.Git --accept-package-agreements --accept-source-agreements` 后刷新 `PATH`）：
        ```powershell
        # Windows PowerShell 免 Git 一键下载解压
        Invoke-WebRequest -Uri "https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip" -OutFile "TealBridge.zip"
        Expand-Archive -Path "TealBridge.zip" -DestinationPath "." -Force
        ```
 3. **自动选型并安装依赖**：
-   - 若运行在 WorkBuddy / DSH 中（或检测到 `workbuddy` CLI）→ 选 `pure-dsh/`；其余情况（Antigravity CLI / 通用 API Key / 本地 Ollama）→ 选 `pure-agy/`。
+   - 若运行在 WorkBuddy / DSH 中（或检测到 `workbuddy` CLI、或老版走 DSH 路线）→ 选 `pure-dsh/`；其余情况（Antigravity CLI / 通用 API Key / 本地 Ollama）→ 选 `pure-agy/`。
    - 进入仓库根目录运行 `npm install`、`npm test`，再按路线执行 `npm run install:plugin`（`pure-agy`）或 `npm run setup:dsh`（`pure-dsh`）。
-4. **拉起界面后再用大白话向用户要 QQ 配置**：
+4. **拉起界面与收尾确认**：
    - Windows 运行 `pure-agy\client\start-client.bat`（或 `pure-dsh\client\start-client.bat`）打开桌面控制面板（`http://127.0.0.1:3199`）；macOS/Linux 运行 `npm run start:agy`（或 `start:dsh`）与 `node pure-agy/client/server.mjs`。
-   - **完整执行细则见 [`AGENTS.md`](AGENTS.md) 第 0 条与 [`pure-agy/AGENT一键部署指南.md`](pure-agy/AGENT一键部署指南.md)**；启动后只向用户确认两件事：**选哪种大模型（API Key / Antigravity / WorkBuddy）** 和 **QQ 协议接入方式（+ 管理员 QQ 与白名单群）**。
+   - **完整执行细则见 [`AGENTS.md`](AGENTS.md) 第 0 条、[`pure-agy/AGENT一键部署指南.md`](pure-agy/AGENT一键部署指南.md) 与 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md)**；全新用户启动后只确认两件事：**选哪种大模型（API Key / Antigravity / WorkBuddy）** 和 **QQ 协议接入方式（+ 管理员 QQ 与白名单群）**；迁移老用户则直接验收原有记忆、人设与收发。
 
 </details>
 
@@ -208,7 +215,8 @@ npm run update
 
 ### 2. V0.3 ~ V0.7 老用户迁移指南
 
-请勿直接用新版代码覆盖老目录；按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步将旧 `config.json` / `state/` / `roles/` / `audio/` 迁移进新分支 `data/`，原有记忆与白名单完整保留。
+- **最省事做法（直接把压缩包或链接扔给 AI）**：不需要自己手动拷文件！只要把新版压缩包（或本仓库链接）交给 AI 并说明你的老版本文件夹位置（或者直接发「帮我从老版本无损升级到这个压缩包里的 TealBridge」），AI 会自动识别老目录并替你搬迁。
+- **核心原则**：请勿直接用新版代码覆盖老目录；按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 4 步将旧 `config.json` / `state/` / `roles/` / `audio/` 迁移进新分支 `data/`，原有记忆、人设与白名单完整保留。
 
 ---
 
