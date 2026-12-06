@@ -183,11 +183,10 @@ async function safeFetchWithRedirects(rawUrl, {
 
 export function formatDisplayVersion(ver = '1.0.0') {
   const clean = String(ver || '1.0.0').trim().replace(/^v/i, '');
-  const parts = clean.split('.');
-  if (parts.length === 3 && parts[2] === '0') {
-    return `${parts[0]}.${parts[1]}`;
-  }
-  return clean || '1.0';
+  const parts = clean.split('.').filter(Boolean);
+  if (parts.length === 1) return `${parts[0]}.0.0`;
+  if (parts.length === 2) return `${parts[0]}.${parts[1]}.0`;
+  return clean || '1.0.0';
 }
 
 export function compareVersions(a = '0.0.0', b = '0.0.0') {
@@ -1053,15 +1052,40 @@ export async function checkPluginUpdate({
     }
   }
 
+  let remotePkgVer = '';
+  for (const relPkg of ['package.json', 'pure-agy/bridge/package.json']) {
+    try {
+      const rawPkgUrl = `https://raw.githubusercontent.com/${slug}/${encodeURIComponent(branch)}/${relPkg}`;
+      const pkgRes = await safeFetchWithRedirects(rawPkgUrl, {
+        fetchImpl,
+        headers: { 'User-Agent': 'tealbridge-open-starter-updater' },
+        timeoutMs: 6_000,
+        allowedHosts,
+        allowInsecure,
+      });
+      if (pkgRes.ok) {
+        const pkgJson = await pkgRes.json();
+        if (pkgJson?.version) {
+          remotePkgVer = String(pkgJson.version).trim();
+          break;
+        }
+      }
+    } catch {}
+  }
+
+  const resolvedRemoteVer = remotePkgVer || local.version || '1.0.0';
+  const remoteDisplayVer = formatDisplayVersion(resolvedRemoteVer);
   const hasUpdate = Boolean(sha && (!local.commitSha || local.commitSha !== sha));
   return {
     ok: true,
     hasUpdate,
-    remoteVersion: sha.slice(0, 7) || local.version,
+    remoteVersion: resolvedRemoteVer,
     local,
     remote: {
       repo: slug,
       branch,
+      version: resolvedRemoteVer,
+      displayVersion: remoteDisplayVer,
       commitSha: sha,
       shortSha: sha.slice(0, 7),
       commitDate,

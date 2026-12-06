@@ -537,7 +537,7 @@
             <button id="stopAll" class="danger pill-btn" type="button" style="flex:1">全部停止</button>
           </div>
           <div class="rail-sync-row">
-            <span class="rail-ver" id="clientVersionTag">版本号 V1.0 · 纯 DSH</span>
+            <span class="rail-ver" id="clientVersionTag">版本号 V1.0.2 · 纯 DSH</span>
             <span class="rail-sync" id="footInfo">—</span>
           </div>
         </div>
@@ -920,6 +920,15 @@ function render() {
 const UPDATE_DISMISS_KEY = 'tq.update.dismissedSha';
 const UPDATE_NOTIFIED_KEY = 'tq.update.notifiedSha';
 
+function fmtVerBadge(info, fallback = '1.0.0') {
+  const raw = String(info?.displayVersion || info?.version || fallback).trim().replace(/^v/i, '');
+  if (!raw || !/^\d+(?:\.\d+)*$/.test(raw)) return 'V' + fallback;
+  const parts = raw.split('.').filter(Boolean);
+  if (parts.length === 1) return `V${parts[0]}.0.0`;
+  if (parts.length === 2) return `V${parts[0]}.${parts[1]}.0`;
+  return `V${raw}`;
+}
+
 function syncUpdateUI(upd) {
   const verEl = $('clientVersionTag');
   const pill = $('headUpdatePill');
@@ -927,21 +936,21 @@ function syncUpdateUI(upd) {
   if (!upd) return;
   const local = upd.local || {};
   if (verEl) {
-    verEl.textContent = local.displayVersion ? `版本号 V${local.displayVersion} · 纯 DSH` : '版本号 V1.0 · 纯 DSH';
+    verEl.textContent = `版本号 ${fmtVerBadge(local, '1.0.2')} · 纯 DSH`;
   }
   const hasUpd = Boolean(upd.hasUpdate && upd.remote);
   const rSha = String(upd.remote?.commitSha || upd.remote?.version || '').trim();
-  const shortR = String(upd.remote?.shortSha || rSha.slice(0, 7) || upd.remote?.version || '新版');
+  const rVerLabel = fmtVerBadge(upd.remote, local.displayVersion || '1.0.2');
   if (pill) {
     pill.hidden = !hasUpd;
-    pill.textContent = hasUpd ? `新版本 ${shortR}` : '发现新版本';
+    pill.textContent = hasUpd ? `新版本 ${rVerLabel}` : '发现新版本';
   }
   let dismissed = '';
   try { dismissed = localStorage.getItem(UPDATE_DISMISS_KEY) || ''; } catch {}
   if (banner) {
     banner.hidden = !(hasUpd && (!rSha || dismissed !== rSha));
     if (hasUpd) {
-      $('updateBannerTitle').textContent = `发现上游新版本（${shortR}）`;
+      $('updateBannerTitle').textContent = `发现上游新版本（${rVerLabel}）`;
       const msg = String(upd.remote?.commitMessage || '').trim() || '点击右侧按钮无损升级代码（自动保留配置与记忆数据）';
       $('updateBannerSub').textContent = msg;
     }
@@ -951,7 +960,7 @@ function syncUpdateUI(upd) {
     try { notified = localStorage.getItem(UPDATE_NOTIFIED_KEY) || ''; } catch {}
     if (notified !== rSha) {
       try { localStorage.setItem(UPDATE_NOTIFIED_KEY, rSha); } catch {}
-      toast(`发现 TealBridge 上游更新（${shortR}），可在客户端一键无损升级`);
+      toast(`发现 TealBridge 上游更新（${rVerLabel}），可在客户端一键无损升级`);
     }
   }
 }
@@ -1133,7 +1142,7 @@ async function openUpdateModal() {
       syncUpdateUI(res);
       const loc = res.local || {};
       modTa.value = buildModUpdatePrompt(loc, res.remote || null);
-      const locText = `当前本地：V${loc.displayVersion || '1.0'}${loc.shortSha ? ' · ' + loc.shortSha : ''}${loc.repo ? '（' + loc.repo + '）' : ''}`;
+      const locText = `当前本地：${fmtVerBadge(loc, '1.0.2')}`;
       if (!res.ok || res.error) {
         mainLine.textContent = '⚠️ 检查更新未完成';
         subLine.textContent = `${locText}\n原因：${res.error || '请求失败'}`;
@@ -1142,8 +1151,8 @@ async function openUpdateModal() {
           applyBtn.hidden = false;
         }
       } else if (res.hasUpdate && res.remote) {
-        const rSha = res.remote.shortSha || res.remote.version || '新版';
-        mainLine.textContent = `🎉 发现上游新版本：${rSha}`;
+        const rVerLabel = fmtVerBadge(res.remote, loc.displayVersion || '1.0.2');
+        mainLine.textContent = `🎉 发现上游新版本：${rVerLabel}`;
         subLine.textContent = `${locText} ｜ 最新提交：${res.remote.commitMessage || '无提交说明'}（升级只覆盖代码，配置与记忆数据完整保留）`;
         applyBtn.hidden = false;
       } else if (res.message) {

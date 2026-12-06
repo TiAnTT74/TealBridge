@@ -1,6 +1,6 @@
 {
   "name": "tealbridge",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "TealBridge (青桥) - Source-Available (PolyForm-Noncommercial-1.0.0) QQ AI Companion & Multi-Protocol Agent Bridge Monorepo",

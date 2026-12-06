@@ -1309,12 +1309,16 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
             { status: 200, headers: { 'content-type': 'application/atom+xml' } },
           );
         }
+        if (String(url).includes('raw.githubusercontent.com') && String(url).endsWith('/package.json')) {
+          return new Response(JSON.stringify({ name: 'tealbridge', version: '1.0.2' }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
         return new Response('not found', { status: 404 });
       },
     });
     assert.equal(chk.ok, true);
     assert.equal(chk.hasUpdate, true);
     assert.equal(chk.remote.shortSha, '0123456');
+    assert.equal(chk.remote.displayVersion, '1.0.2');
     assert.equal(chk.remote.commitMessage, 'fix(updater): fallback atom & client restart');
 
     // Client webview2-profile, DLLs, settings.json and .client-pid must be skipped on backup/update AND preserved on rollback
