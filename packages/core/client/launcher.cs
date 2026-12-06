@@ -252,6 +252,7 @@ static class Launcher
         Icon _bigIcon;
         Icon _smallIcon;
         bool _wasMaximized;
+        bool _inDpiChange;
 
         public bool WebViewFailed { get; private set; }
 
@@ -476,26 +477,35 @@ static class Launcher
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg == 0x02E0) // WM_DPICHANGED
+            if (m.Msg == 0x02E0 && !_inDpiChange) // WM_DPICHANGED
             {
+                _inDpiChange = true;
                 try
                 {
-                    int newDpi = m.WParam.ToInt32() & 0xFFFF;
+                    int newDpi = (int)(m.WParam.ToInt64() & 0xFFFF);
+                    Rectangle suggestedRect = Rectangle.Empty;
+                    if (m.LParam != IntPtr.Zero)
+                    {
+                        RECT suggested = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                        suggestedRect = Rectangle.FromLTRB(suggested.left, suggested.top, suggested.right, suggested.bottom);
+                    }
+                    Screen targetScreen = !suggestedRect.IsEmpty ? Screen.FromRectangle(suggestedRect) : Screen.FromHandle(Handle);
+                    MinimumSize = Size.Empty;
+                    if (!suggestedRect.IsEmpty && WindowState == FormWindowState.Normal)
+                    {
+                        Bounds = suggestedRect;
+                    }
                     if (newDpi > 0)
                     {
                         float scale = Math.Max(1.0f, newDpi / 96.0f);
-                        Rectangle wa = Screen.FromHandle(Handle).WorkingArea;
+                        Rectangle wa = targetScreen.WorkingArea;
                         int minW = Math.Min((int)Math.Round(960 * scale), (int)(wa.Width * 0.85));
                         int minH = Math.Min((int)Math.Round(640 * scale), (int)(wa.Height * 0.85));
                         MinimumSize = new Size(Math.Max(640, minW), Math.Max(460, minH));
                     }
-                    if (m.LParam != IntPtr.Zero && WindowState == FormWindowState.Normal)
-                    {
-                        RECT suggested = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
-                        Bounds = Rectangle.FromLTRB(suggested.left, suggested.top, suggested.right, suggested.bottom);
-                    }
                 }
                 catch { }
+                finally { _inDpiChange = false; }
                 SyncWebViewBounds();
             }
         }
