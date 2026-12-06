@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
@@ -1350,6 +1350,31 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
     assert.equal(fs.readFileSync(path.join(clientDir, 'webview2-profile', 'EBWebView', 'Default', 'Network', 'Cookies'), 'utf8'), 'locked-cookie');
     assert.equal(fs.readFileSync(path.join(clientDir, 'WebView2Loader.dll'), 'utf8'), 'native-dll');
     assert.equal(fs.readFileSync(path.join(clientDir, 'settings.json'), 'utf8'), '{"autoStart":true}');
+
+    // Monorepo root .git dirty check (two levels above codeRoot) blocks overwriting custom edits
+    const monoDir = path.join(rootDir, 'mono');
+    const monoBridge = path.join(monoDir, 'pure-agy', 'bridge');
+    fs.mkdirSync(path.join(monoBridge, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(monoBridge, 'public'), { recursive: true });
+    fs.writeFileSync(path.join(monoBridge, 'package.json'), JSON.stringify({ name: 'mono-test', version: '1.0.2' }));
+    fs.writeFileSync(path.join(monoBridge, 'src', 'bridge.js'), '// initial\n');
+    fs.writeFileSync(path.join(monoBridge, 'public', 'console.html'), '<h1>mono</h1>');
+    const gi = spawnSync('git', ['init'], { cwd: monoDir, encoding: 'utf8', windowsHide: true });
+    if (gi.status === 0) {
+      spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: monoDir, encoding: 'utf8', windowsHide: true });
+      spawnSync('git', ['config', 'user.name', 'Test'], { cwd: monoDir, encoding: 'utf8', windowsHide: true });
+      spawnSync('git', ['add', '-A'], { cwd: monoDir, encoding: 'utf8', windowsHide: true });
+      spawnSync('git', ['commit', '-m', 'init'], { cwd: monoDir, encoding: 'utf8', windowsHide: true });
+      fs.writeFileSync(path.join(monoBridge, 'src', 'bridge.js'), '// user custom mod!\n');
+      await assert.rejects(
+        () => performOnlineUpdate({ codeRoot: monoBridge, sourceTarballDir: stagingDir, skipNpmInstall: true }),
+        /未提交修改/,
+      );
+      await assert.rejects(
+        () => applyLocalArchiveUpdate({ archiveBuffer: Buffer.from('PK\x05\x06' + '\x00'.repeat(18)), codeRoot: monoBridge, skipNpmInstall: true }),
+        /未提交修改/,
+      );
+    }
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }

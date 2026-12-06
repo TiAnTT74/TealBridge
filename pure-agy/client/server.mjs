@@ -916,7 +916,8 @@ async function runClientUpdateCheck({ force = false } = {}) {
       codeRoot: BRIDGE,
       repo: String(upd.repo || '').trim(),
       branch: String(upd.branch || 'main').trim(),
-      manifestUrl: String(upd.manifestUrl || '').trim()
+      manifestUrl: String(upd.manifestUrl || '').trim(),
+      allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : []
     });
     lastUpdateCheckAt = Date.now();
     updateState = {
@@ -1533,7 +1534,10 @@ const server = http.createServer(async (req, res) => {
         codeRoot: BRIDGE,
         repo: String(upd.repo || '').trim(),
         branch: String(upd.branch || 'main').trim(),
-        mirrorArchiveUrl: String(upd.mirrorArchiveUrl || '').trim()
+        manifestUrl: String(upd.manifestUrl || '').trim(),
+        mirrorArchiveUrl: String(upd.mirrorArchiveUrl || '').trim(),
+        expectedSha256: String(upd.expectedSha256 || '').trim(),
+        allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : []
       });
       updateSucceeded = true;
       lastUpdateCheckAt = 0;

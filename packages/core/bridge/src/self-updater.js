@@ -755,9 +755,18 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
   const hasRootPkg = fs.existsSync(path.join(dstMonorepoRoot, 'package.json'))
     && fs.existsSync(path.join(srcMonorepoRoot, 'package.json'));
 
+  const corePkgOk = !(srcCoreRoot && dstCoreRoot
+    && fs.existsSync(path.join(dstCoreRoot, 'bridge', 'package.json'))
+    && fs.existsSync(path.join(srcCoreRoot, 'bridge', 'package.json')))
+    || sameDependencies(path.join(dstCoreRoot, 'bridge', 'package.json'), path.join(srcCoreRoot, 'bridge', 'package.json'));
+  const rootPkgOk = !hasRootPkg
+    || sameDependencies(path.join(dstMonorepoRoot, 'package.json'), path.join(srcMonorepoRoot, 'package.json'));
+
   const depsUnchanged = (fs.existsSync(path.join(dstDir, 'node_modules', '@modelcontextprotocol', 'sdk'))
     || fs.existsSync(path.join(dstMonorepoRoot, 'node_modules', '@modelcontextprotocol', 'sdk')))
-    && sameDependencies(path.join(dstDir, 'package.json'), path.join(bridgeRoot, 'package.json'));
+    && sameDependencies(path.join(dstDir, 'package.json'), path.join(bridgeRoot, 'package.json'))
+    && corePkgOk
+    && rootPkgOk;
 
   const isSensitiveOrRuntimePath = (normPath, baseName) => (
     normPath.includes('/node_modules')
@@ -1094,6 +1103,18 @@ export async function checkPluginUpdate({
   };
 }
 
+function assertNotDirtyGitRepo(dstDir) {
+  const candidates = [dstDir, path.resolve(dstDir, '..'), path.resolve(dstDir, '..', '..'), path.resolve(dstDir, '..', '..', '..')];
+  for (const dir of candidates) {
+    if (!fs.existsSync(path.join(dir, '.git'))) continue;
+    const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (dirty.status === 0 && String(dirty.stdout || '').trim()) {
+      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码（请先 git commit/stash 或用「魔改更新」合并）');
+    }
+    break;
+  }
+}
+
 export async function applyLocalArchiveUpdate({
   archiveBuffer,
   archiveType = 'zip',
@@ -1104,12 +1125,7 @@ export async function applyLocalArchiveUpdate({
   repo = '',
 } = {}) {
   const dstDir = path.resolve(codeRoot);
-  if (fs.existsSync(path.join(dstDir, '.git'))) {
-    const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dstDir, encoding: 'utf8', windowsHide: true });
-    if (dirty.status === 0 && dirty.stdout.trim()) {
-      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码');
-    }
-  }
+  assertNotDirtyGitRepo(dstDir);
   assertSufficientDiskSpace(path.dirname(dstDir), 150);
 
   const buf = Buffer.isBuffer(archiveBuffer) ? archiveBuffer : Buffer.from(archiveBuffer);
@@ -1159,12 +1175,7 @@ export async function performOnlineUpdate({
   verifyInstalled = null,
 } = {}) {
   const dstDir = path.resolve(codeRoot);
-  if (fs.existsSync(path.join(dstDir, '.git'))) {
-    const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: dstDir, encoding: 'utf8', windowsHide: true });
-    if (dirty.status === 0 && dirty.stdout.trim()) {
-      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新');
-    }
-  }
+  assertNotDirtyGitRepo(dstDir);
   assertSufficientDiskSpace(path.dirname(dstDir), 150);
 
   const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-online-update-'));
