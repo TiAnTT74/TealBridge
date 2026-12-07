@@ -37,6 +37,17 @@ export function isTransientNetworkCliError(errText) {
   return /\beof\b|eligibility check failed.*(?:eof|timeout|timed out|reset|connection|broken pipe)|there was a network issue|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|unexpected eof|connection reset|假成功空返/i.test(low);
 }
 
+/**
+ * 判断 CLI 报错是否属于指定 conversation_id 在当前用户目录缺失（常见于切号或切换系统账户后）。
+ * 命中时应清空失效会话 ID 并立即开新会话重试一次，避免陷入冷却并反复回落。
+ */
+export function isConversationNotFoundError(errText) {
+  const low = String(errText || '').trim().toLowerCase();
+  if (!low) return false;
+  return /conversation\s+["']?[a-z0-9_-]+["']?\s+not\s+found/.test(low)
+    || /conversation\s+not\s+found/.test(low);
+}
+
 /** 零 Token 探测代理端口是否能稳定连通 Google CLI 验证接口（不返回 EOF/代理错误）。 */
 async function probeGoogleChannelsViaProxy(proxyUrl, timeoutMs = 5000) {
   let proxyHost = '';
@@ -1616,6 +1627,14 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       let res = usePersistent
         ? await runPersistentTurnNow({ key, promptText, timeoutOverrideMs })
         : await runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride });
+      const cidMissing = !res.ok && !res.timedOut && isConversationNotFoundError(res.error) && Boolean(getConversationId(key));
+      if (cidMissing) {
+        const deadCid = getConversationId(key);
+        log(`[Antigravity CLI] 检测到会话文件缺失 (${key}，cid=${deadCid.slice(0, 8)})，已自动清空失效会话 ID 并重开新会话重试一次: ${res.error}`);
+        clearConversation(key, 'cid_not_found');
+        if (usePersistent) disposeDaemonSlot(key, 'cid_not_found_retry', true);
+        res = await runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride });
+      }
       const transientNet = !res.ok && !res.timedOut && !res.hadProgress && isTransientNetworkCliError(res.error);
       if (!res.ok && !res.timedOut && !res.hadProgress && (res.reusedDaemon || transientNet)) {
         const waitMs = transientNet ? 1200 : 150;

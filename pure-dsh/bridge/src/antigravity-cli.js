@@ -19,6 +19,17 @@ const __CLI_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_WORKSPACE_DIR = path.resolve(__CLI_DIR, '..', '..', 'agy-workspace');
 const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
+/**
+ * 判断 CLI 报错是否属于指定 conversation_id 在当前用户目录缺失（常见于切号或切换系统账户后）。
+ * 命中时应清空失效会话 ID 并立即开新会话重试一次，避免陷入冷却并反复回落。
+ */
+export function isConversationNotFoundError(errText) {
+  const low = String(errText || '').trim().toLowerCase();
+  if (!low) return false;
+  return /conversation\s+["']?[a-z0-9_-]+["']?\s+not\s+found/.test(low)
+    || /conversation\s+not\s+found/.test(low);
+}
+
 function detectCliBinary(explicit = '') {
   const manual = String(explicit || process.env.AGY_CLI_PATH || '').trim();
   if (manual && fs.existsSync(manual)) return manual;
@@ -107,7 +118,7 @@ function writeJsonAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 
-export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsage = null, log = () => {} }) {
+export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsage = null, spawnImpl = spawn, log = () => {} }) {
   let config = normalizeAntigravityCliConfig(cfg?.antigravityCli);
   let rotateHook = typeof onRotate === 'function' ? onRotate : null;
   let usageHook = typeof onTurnUsage === 'function' ? onTurnUsage : null;
@@ -796,7 +807,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
 
       let child;
       try {
-        child = spawn(config.cliPath, args, {
+        child = spawnImpl(config.cliPath, args, {
           cwd: spawnWorkspaceDir,
           env,
           windowsHide: true,
@@ -974,7 +985,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         const { args, env } = buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile });
         let child;
         try {
-          child = spawn(config.cliPath, args, {
+          child = spawnImpl(config.cliPath, args, {
             cwd: spawnWorkspaceDir,
             env,
             windowsHide: true,
@@ -1218,6 +1229,14 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       let res = usePersistent
         ? await runPersistentTurnNow({ key, promptText, timeoutOverrideMs })
         : await runSingleTurnNow({ key, promptText, timeoutOverrideMs });
+      const cidMissing = !res.ok && !res.timedOut && isConversationNotFoundError(res.error) && Boolean(getConversationId(key));
+      if (cidMissing) {
+        const deadCid = getConversationId(key);
+        log(`[Antigravity CLI] 检测到会话文件缺失 (${key}，cid=${deadCid.slice(0, 8)})，已自动清空失效会话 ID 并重开新会话重试一次: ${res.error}`);
+        clearConversation(key, 'cid_not_found');
+        if (usePersistent) disposeDaemonSlot(key, 'cid_not_found_retry', true);
+        res = await runSingleTurnNow({ key, promptText, timeoutOverrideMs });
+      }
       if (!res.ok && res.reusedDaemon && !res.hadProgress) {
         log(`[Antigravity CLI] 常驻进程未就绪/无首响 (${key})，自动销毁并冷启重试一次: ${res.error}`);
         disposeDaemonSlot(key, 'auto_fallback_retry', true);

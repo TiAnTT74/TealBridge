@@ -1728,3 +1728,94 @@ test('OneBotClient.request cannot bypass actionGuard and memoryAdapter preserves
     srv.close();
   }
 });
+
+test('antigravity-cli automatically clears missing conversationId and retries fresh without cooldown', async () => {
+  const cliPath = path.join(BRIDGE_DIR, 'src', 'antigravity-cli.js');
+  if (!fs.existsSync(cliPath)) return;
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const { createAntigravityCli, isConversationNotFoundError } = await import(pathToFileURL(cliPath).href);
+
+  assert.equal(isConversationNotFoundError('agy.exe 未返回有效结果 (conversation "6a5e826c-9fb1-4123-a277-ba463a23d187" not found)'), true);
+  assert.equal(isConversationNotFoundError('Error: conversation not found'), true);
+  assert.equal(isConversationNotFoundError('429 RESOURCE_EXHAUSTED'), false);
+
+  for (const persistentEnabled of [false, true]) {
+    const cliDir = makeTempDir('hakimi-cid-recover-');
+    try {
+      fs.writeFileSync(path.join(cliDir, 'antigravity-cli-state.json'), JSON.stringify({
+        conversations: {
+          'private:90001': {
+            conversationId: 'stale-cid-from-other-user',
+            turns: 12,
+            lastDailyResetDay: '2026-12-07',
+            lastUsedAt: Date.now(),
+          },
+        },
+        runtime: { lastError: '', cooldownUntil: 0 },
+      }), 'utf8');
+
+      const spawnCalls = [];
+      const rotateEvents = [];
+      const mockSpawn = (_cmd, args) => {
+        spawnCalls.push([...args]);
+        const child = new EventEmitter();
+        child.pid = 9100 + spawnCalls.length;
+        child.stdout = new PassThrough();
+        child.stderr = new PassThrough();
+        child.stdin = new PassThrough();
+        child.kill = () => {};
+
+        const convIdx = args.indexOf('--conversation');
+        const passedCid = convIdx >= 0 ? args[convIdx + 1] : '';
+        setTimeout(() => {
+          if (passedCid === 'stale-cid-from-other-user') {
+            child.stderr.write(`Error: conversation "${passedCid}" not found\n`);
+            child.stderr.end();
+            child.stdout.end();
+            child.emit('exit', 1, null);
+            child.emit('close', 1, null);
+          } else {
+            child.stdout.write(`${JSON.stringify({ event: 'init', conversation_id: 'fresh-cid-recovered' })}\n`);
+            child.stdout.write(`${JSON.stringify({ event: 'result', result: { status: 'SUCCESS', conversation_id: 'fresh-cid-recovered', response: 'recovered-ok', usage: { input_tokens: 120, output_tokens: 30 } } })}\n`);
+            child.stderr.end();
+            child.stdout.end();
+            child.emit('exit', 0, null);
+            child.emit('close', 0, null);
+          }
+        }, 10);
+        return child;
+      };
+
+      const cli = createAntigravityCli({
+        cfg: {
+          antigravityCli: {
+            enabled: true,
+            cliPath: process.execPath,
+            workspaceDir: cliDir,
+            persistentEnabled,
+          },
+        },
+        stateDir: cliDir,
+        spawnImpl: mockSpawn,
+        onRotate: (info) => rotateEvents.push(info),
+      });
+
+      const res = await cli.runTurn({ key: 'private:90001', promptText: 'hi' });
+      assert.equal(res.ok, true, `persistent=${persistentEnabled} 应在失效会话 ID 清理后自动重试成功`);
+      assert.equal(res.conversationId, 'fresh-cid-recovered');
+      assert.equal(res.response, 'recovered-ok');
+      assert.equal(spawnCalls.length, 2);
+      assert.equal(spawnCalls[0].includes('--conversation'), true);
+      assert.equal(spawnCalls[1].includes('--conversation'), false);
+      assert.equal(cli.getConversationId('private:90001'), 'fresh-cid-recovered');
+      assert.equal(cli.getSummary().runtime.inCooldown, false);
+      assert.equal(cli.getSummary().runtime.cooldownLeftSec, 0);
+      assert.equal(rotateEvents.length, 1);
+      assert.equal(rotateEvents[0].oldCid, 'stale-cid-from-other-user');
+      assert.equal(rotateEvents[0].reason, 'cid_not_found');
+    } finally {
+      fs.rmSync(cliDir, { recursive: true, force: true });
+    }
+  }
+});
