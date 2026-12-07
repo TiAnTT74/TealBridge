@@ -1387,7 +1387,8 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
     );
 
     // Proxy resolution, cause unwrapping & CONNECT error handling (without bypassing allowlist/SSRF)
-    const { resolveUpdateProxyUrl, formatUpdaterFetchError, httpsGetViaHttpProxy } = await import('../src/self-updater.js');
+    const { resolveUpdateProxyUrl, probeLocalProxyPorts, formatUpdaterFetchError, httpsGetViaHttpProxy } = await import('../src/self-updater.js');
+    assert.equal(resolveUpdateProxyUrl('7890'), 'http://127.0.0.1:7890/');
     assert.equal(resolveUpdateProxyUrl('http=127.0.0.1:7890;https=127.0.0.1:7891'), 'http://127.0.0.1:7891/');
     assert.equal(resolveUpdateProxyUrl('http://127.0.0.1:7890'), 'http://127.0.0.1:7890/');
     const wrappedMsg = formatUpdaterFetchError(
@@ -1415,6 +1416,7 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
     await new Promise((r) => proxySrv.listen(0, '127.0.0.1', r));
     try {
       const pPort = proxySrv.address().port;
+      assert.equal(await probeLocalProxyPorts([1, pPort], { timeoutMs: 250 }), `http://127.0.0.1:${pPort}/`);
       await assert.rejects(
         () => httpsGetViaHttpProxy('https://codeload.github.com/TiAnTT74/TealBridge/tar.gz/main', `http://127.0.0.1:${pPort}`, { timeoutMs: 3000 }),
         /HTTP 502/,

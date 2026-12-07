@@ -965,11 +965,12 @@ function syncUpdateUI(upd) {
   }
 }
 
-async function applyClientUpdate(btnEl) {
+async function applyClientUpdate(btnEl, proxyVal = undefined) {
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = '更新中…'; }
   try {
+    const payload = proxyVal !== undefined ? { proxyUrl: String(proxyVal).trim() } : {};
     const r = await fetch(API + '/update/apply', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
     });
     const j = await r.json();
     if (!r.ok || !j.ok) {
@@ -1067,6 +1068,19 @@ async function openUpdateModal() {
   card.appendChild(subLine);
   box.appendChild(card);
 
+  const proxyRow = document.createElement('div');
+  proxyRow.style.cssText = 'display:flex;align-items:center;gap:8px;margin:0 0 12px;';
+  const proxyLbl = document.createElement('span');
+  proxyLbl.style.cssText = 'font-size:12px;color:var(--muted);flex:none;';
+  proxyLbl.textContent = '更新代理：';
+  const proxyIn = document.createElement('input');
+  proxyIn.style.cssText = 'flex:1;min-width:0;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:12px;';
+  proxyIn.placeholder = '选填端口号（如 7890 / 7897），留空自动探测后台代理';
+  proxyIn.value = String(state.data?.update?.proxy || '');
+  proxyRow.appendChild(proxyLbl);
+  proxyRow.appendChild(proxyIn);
+  box.appendChild(proxyRow);
+
   const modBox = document.createElement('details');
   modBox.style.cssText = 'margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--tile);border:1px solid var(--line);';
   const modSummary = document.createElement('summary');
@@ -1135,10 +1149,11 @@ async function openUpdateModal() {
     applyBtn.textContent = '立即无损更新';
     try {
       const r = await fetch(API + '/update/check', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proxyUrl: proxyIn.value.trim() })
       });
       const res = await r.json();
       if (!document.body.contains(mask)) return;
+      if (typeof res.proxy === 'string' && document.activeElement !== proxyIn) proxyIn.value = res.proxy;
       syncUpdateUI(res);
       const loc = res.local || {};
       modTa.value = buildModUpdatePrompt(loc, res.remote || null);
@@ -1172,7 +1187,7 @@ async function openUpdateModal() {
   };
 
   recheckBtn.onclick = renderCheck;
-  applyBtn.onclick = () => applyClientUpdate(applyBtn);
+  applyBtn.onclick = () => applyClientUpdate(applyBtn, proxyIn.value.trim());
   renderCheck();
 }
 

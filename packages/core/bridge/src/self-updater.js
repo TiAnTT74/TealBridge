@@ -150,11 +150,18 @@ async function readResponseBytesWithLimit(res, maxBytes = MAX_ARCHIVE_BYTES) {
   return Buffer.concat(chunks, total);
 }
 
+export const DEFAULT_LOCAL_PROXY_PORTS = [7890, 7897, 7898, 7899, 10809, 10808, 20171, 1081, 2080];
 let cachedWinProxy = { at: 0, url: '' };
+let cachedLocalProxyProbe = { at: 0, url: '' };
 
 function normalizeHttpProxyUrl(raw = '') {
-  const s = String(raw || '').trim();
+  const s = String(raw ?? '').trim();
   if (!s) return '';
+  if (/^\d{1,5}$/.test(s)) {
+    const port = Number(s);
+    if (port >= 1 && port <= 65535) return `http://127.0.0.1:${port}/`;
+    return '';
+  }
   let picked = s;
   if (s.includes(';') || s.includes('=')) {
     const parts = s.split(';').map((x) => x.trim()).filter(Boolean);
@@ -173,6 +180,35 @@ function normalizeHttpProxyUrl(raw = '') {
   } catch {
     return '';
   }
+}
+
+export async function probeLocalProxyPorts(ports = DEFAULT_LOCAL_PROXY_PORTS, { timeoutMs = 120 } = {}) {
+  const useCache = ports === DEFAULT_LOCAL_PROXY_PORTS;
+  const now = Date.now();
+  if (useCache && (now - cachedLocalProxyProbe.at) < 30_000) {
+    return cachedLocalProxyProbe.url;
+  }
+  const cleanPorts = (Array.isArray(ports) ? ports : []).map((p) => Number(p)).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535);
+  if (cleanPorts.length === 0) return '';
+  const checks = cleanPorts.map((port) => new Promise((resolve) => {
+    const sock = new net.Socket();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { sock.destroy(); } catch {}
+      resolve(ok ? port : 0);
+    };
+    sock.setTimeout(timeoutMs, () => finish(false));
+    sock.once('error', () => finish(false));
+    sock.once('connect', () => finish(true));
+    try { sock.connect(port, '127.0.0.1'); } catch { finish(false); }
+  }));
+  const results = await Promise.all(checks);
+  const openPort = results.find((p) => p > 0);
+  const url = openPort ? `http://127.0.0.1:${openPort}/` : '';
+  if (useCache) cachedLocalProxyProbe = { at: Date.now(), url };
+  return url;
 }
 
 export function resolveUpdateProxyUrl(explicitProxy = '') {
@@ -204,6 +240,13 @@ export function resolveUpdateProxyUrl(explicitProxy = '') {
     return found;
   }
   return '';
+}
+
+export async function resolveEffectiveProxyUrl(explicitProxy = '', { autoProbeLocal = true } = {}) {
+  const configured = resolveUpdateProxyUrl(explicitProxy);
+  if (configured) return configured;
+  if (!autoProbeLocal) return '';
+  return probeLocalProxyPorts();
 }
 
 export function formatUpdaterFetchError(err, rawUrl = '') {
@@ -370,7 +413,7 @@ async function safeFetchWithRedirects(rawUrl, {
 } = {}) {
   let curUrl = rawUrl;
   const explicitHosts = (allowedHosts || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
-  const resolvedProxy = fetchImpl === fetch ? resolveUpdateProxyUrl(proxyUrl) : '';
+  const resolvedProxy = fetchImpl === fetch ? await resolveEffectiveProxyUrl(proxyUrl) : '';
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     const parsed = assertSafeUpdateUrl(curUrl, { allowedHosts: explicitHosts, allowInsecure });

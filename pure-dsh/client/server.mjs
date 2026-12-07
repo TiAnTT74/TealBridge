@@ -932,8 +932,25 @@ async function state() {
     models: readModuleModels({ chatBrain }),
     isolation,
     botInfo,
-    update: { ...updateState, local: localVer }
+    update: { ...updateState, local: localVer, proxy: sanitizeLocalProxyInput(readSettings().updateProxy || '') }
   };
+}
+
+function sanitizeLocalProxyInput(raw = '') {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^\d{1,5}$/.test(s)) {
+    const p = Number(s);
+    return (p >= 1 && p <= 65535) ? `http://127.0.0.1:${p}` : '';
+  }
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    const h = u.hostname.toLowerCase();
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && (h === '127.0.0.1' || h === 'localhost' || h === '[::1]')) {
+      return u.origin;
+    }
+  } catch {}
+  return '';
 }
 
 let updateState = {
@@ -948,12 +965,15 @@ let updateState = {
 };
 let lastUpdateCheckAt = 0;
 
-async function runClientUpdateCheck({ force = false } = {}) {
+async function runClientUpdateCheck({ force = false, proxyUrl = undefined } = {}) {
   const now = Date.now();
+  const savedProxy = proxyUrl !== undefined
+    ? sanitizeLocalProxyInput(proxyUrl)
+    : sanitizeLocalProxyInput(readSettings().updateProxy || '');
   if (!force && updateState.checkedAt && (now - lastUpdateCheckAt) < 10 * 60 * 1000) {
-    return { ok: true, ...updateState, local: updateState.local || getLocalVersionInfo(BRIDGE) };
+    return { ok: true, ...updateState, proxy: savedProxy, local: updateState.local || getLocalVersionInfo(BRIDGE) };
   }
-  if (updateState.checking) return { ok: true, ...updateState };
+  if (updateState.checking) return { ok: true, ...updateState, proxy: savedProxy };
   updateState.checking = true;
   const cfg = readJsonSafe(path.join(DATA_DIR, 'config.json')) || {};
   const upd = cfg.updater && typeof cfg.updater === 'object' ? cfg.updater : {};
@@ -964,7 +984,7 @@ async function runClientUpdateCheck({ force = false } = {}) {
       branch: String(upd.branch || 'main').trim(),
       manifestUrl: String(upd.manifestUrl || '').trim(),
       allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : [],
-      proxyUrl: String(upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
+      proxyUrl: String(savedProxy || upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
     });
     lastUpdateCheckAt = Date.now();
     updateState = {
@@ -974,6 +994,7 @@ async function runClientUpdateCheck({ force = false } = {}) {
       hasUpdate: Boolean(res?.hasUpdate),
       local: res?.local || getLocalVersionInfo(BRIDGE),
       remote: res?.remote || null,
+      proxy: savedProxy,
       message: String(res?.message || ''),
       error: ''
     };
@@ -1559,7 +1580,18 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && p === '/client/api/update/check') {
     if (!sameOrigin(req)) { sendJson(res, 403, { ok: false, error: '只接受本机页面' }); return; }
     try {
-      const r = await runClientUpdateCheck({ force: true });
+      const body = await readBody(req);
+      let nextProxy = undefined;
+      if (body && typeof body === 'object' && 'proxyUrl' in body) {
+        const rawPx = String(body.proxyUrl || '').trim();
+        nextProxy = sanitizeLocalProxyInput(rawPx);
+        if (rawPx && !nextProxy) {
+          sendJson(res, 400, { ok: false, error: '更新代理仅支持本机端口（如 7890）或 http://127.0.0.1:7890' });
+          return;
+        }
+        writeSettings({ updateProxy: nextProxy });
+      }
+      const r = await runClientUpdateCheck({ force: true, proxyUrl: nextProxy });
       sendJson(res, 200, r);
     } catch (e) { sendJson(res, 500, { ok: false, error: String(e?.message ?? e) }); }
     return;
@@ -1568,6 +1600,18 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && p === '/client/api/update/apply') {
     if (!sameOrigin(req)) { sendJson(res, 403, { ok: false, error: '只接受本机页面' }); return; }
     if (updateState.updating) { sendJson(res, 409, { ok: false, error: '正在升级中，请稍候' }); return; }
+    const body = await readBody(req);
+    let savedUiProxy = sanitizeLocalProxyInput(readSettings().updateProxy || '');
+    if (body && typeof body === 'object' && 'proxyUrl' in body) {
+      const rawPx = String(body.proxyUrl || '').trim();
+      const cleanPx = sanitizeLocalProxyInput(rawPx);
+      if (rawPx && !cleanPx) {
+        sendJson(res, 400, { ok: false, error: '更新代理仅支持本机端口（如 7890）或 http://127.0.0.1:7890' });
+        return;
+      }
+      savedUiProxy = cleanPx;
+      writeSettings({ updateProxy: cleanPx });
+    }
     updateState.updating = true;
     const cfg = readJsonSafe(path.join(DATA_DIR, 'config.json')) || {};
     const upd = cfg.updater && typeof cfg.updater === 'object' ? cfg.updater : {};
@@ -1585,7 +1629,7 @@ const server = http.createServer(async (req, res) => {
         mirrorArchiveUrl: String(upd.mirrorArchiveUrl || '').trim(),
         expectedSha256: String(upd.expectedSha256 || '').trim(),
         allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : [],
-        proxyUrl: String(upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
+        proxyUrl: String(savedUiProxy || upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
       });
       updateSucceeded = true;
       lastUpdateCheckAt = 0;
