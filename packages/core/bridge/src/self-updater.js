@@ -12,9 +12,12 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import tls from 'node:tls';
 import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -147,6 +150,214 @@ async function readResponseBytesWithLimit(res, maxBytes = MAX_ARCHIVE_BYTES) {
   return Buffer.concat(chunks, total);
 }
 
+let cachedWinProxy = { at: 0, url: '' };
+
+function normalizeHttpProxyUrl(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  let picked = s;
+  if (s.includes(';') || s.includes('=')) {
+    const parts = s.split(';').map((x) => x.trim()).filter(Boolean);
+    const httpsPart = parts.find((p) => /^https=/i.test(p));
+    const httpPart = parts.find((p) => /^http=/i.test(p));
+    const barePart = parts.find((p) => !p.includes('='));
+    const chosen = httpsPart || httpPart || barePart || '';
+    picked = chosen.replace(/^(?:https?|socks\d*)=/i, '').trim();
+  }
+  if (!picked || /^socks/i.test(picked)) return '';
+  const withScheme = /^https?:\/\//i.test(picked) ? picked : `http://${picked}`;
+  try {
+    const u = new URL(withScheme);
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname) return '';
+    return u.href;
+  } catch {
+    return '';
+  }
+}
+
+export function resolveUpdateProxyUrl(explicitProxy = '') {
+  const direct = normalizeHttpProxyUrl(explicitProxy);
+  if (direct) return direct;
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+    const val = normalizeHttpProxyUrl(process.env[k] || '');
+    if (val) return val;
+  }
+  if (process.platform === 'win32') {
+    const now = Date.now();
+    if ((now - cachedWinProxy.at) < 15_000) return cachedWinProxy.url;
+    let found = '';
+    try {
+      const r = spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 1500,
+      });
+      if (r.status === 0 && r.stdout) {
+        const en = r.stdout.match(/ProxyEnable\s+REG_DWORD\s+0x([0-9a-f]+)/i);
+        const srv = r.stdout.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/i);
+        if (en && parseInt(en[1], 16) === 1 && srv && srv[1]) {
+          found = normalizeHttpProxyUrl(srv[1]);
+        }
+      }
+    } catch {}
+    cachedWinProxy = { at: now, url: found };
+    return found;
+  }
+  return '';
+}
+
+export function formatUpdaterFetchError(err, rawUrl = '') {
+  const msg = String(err?.message || err || '网络请求失败');
+  if (/白名单|内网或本机|https:\/\/|重定向|超出安全上限|检查更新失败|下载更新包失败|未配置|认证凭据/.test(msg)) {
+    return msg;
+  }
+  const cause = err?.cause;
+  const subCause = cause?.cause;
+  const code = String(subCause?.code || cause?.code || err?.code || '').trim();
+  const detailMsg = String(subCause?.message || cause?.message || '').trim();
+  const parts = [code, detailMsg && detailMsg !== msg ? detailMsg : ''].filter(Boolean);
+  let host = '';
+  try { host = new URL(rawUrl).hostname; } catch {}
+  const hostPrefix = host ? `连接 ${host} 失败` : '网络请求失败';
+  const detail = parts.length > 0 ? parts.join(' · ') : msg;
+  return `${hostPrefix}（${detail}；如国内网络直连受限，请确认已开启代理/系统代理或 TUN 模式后重试）`;
+}
+
+function isTransientFetchError(err) {
+  const msg = String(err?.message || err || '');
+  if (/白名单|内网或本机|https:\/\/|重定向|超出安全上限|认证凭据|HTTPS 协议/.test(msg)) return false;
+  const code = String(err?.cause?.cause?.code || err?.cause?.code || err?.code || '');
+  return /fetch failed|ECONNRESET|ETIMEDOUT|ECONNABORTED|EPIPE|ENOTFOUND|EAI_AGAIN|UND_ERR|AbortError|TimeoutError|socket hang up/i
+    .test(`${msg} ${code} ${err?.name || ''}`);
+}
+
+export function httpsGetViaHttpProxy(targetUrl, proxyUrl, {
+  headers = {},
+  timeoutMs = 30_000,
+  maxBytes = MAX_ARCHIVE_BYTES,
+} = {}) {
+  return new Promise((resolve, reject) => {
+    let target;
+    let proxy;
+    try {
+      target = new URL(targetUrl);
+      proxy = new URL(proxyUrl);
+    } catch (e) {
+      reject(e);
+      return;
+    }
+    const targetPort = Number(target.port || (target.protocol === 'https:' ? 443 : 80));
+    const proxyPort = Number(proxy.port || (proxy.protocol === 'https:' ? 443 : 80));
+    const mod = proxy.protocol === 'https:' ? https : http;
+    let settled = false;
+    let req = null;
+    let tlsSock = null;
+    let tunnelSock = null;
+
+    const timer = setTimeout(() => {
+      fail(Object.assign(new Error(`proxy request timeout (${timeoutMs}ms)`), { code: 'ETIMEDOUT' }));
+    }, timeoutMs);
+
+    const cleanupSockets = () => {
+      clearTimeout(timer);
+      try { req?.destroy(); } catch {}
+      try { tlsSock?.destroy(); } catch {}
+      try { tunnelSock?.destroy(); } catch {}
+    };
+
+    function fail(err) {
+      if (settled) return;
+      settled = true;
+      cleanupSockets();
+      reject(err);
+    }
+
+    const proxyHeaders = { Host: `${target.hostname}:${targetPort}` };
+    if (proxy.username || proxy.password) {
+      const auth = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
+      proxyHeaders['Proxy-Authorization'] = `Basic ${Buffer.from(auth, 'utf8').toString('base64')}`;
+    }
+
+    const connectReq = mod.request({
+      host: proxy.hostname,
+      port: proxyPort,
+      method: 'CONNECT',
+      path: `${target.hostname}:${targetPort}`,
+      headers: proxyHeaders,
+      agent: false,
+    });
+    connectReq.once('error', fail);
+    connectReq.once('connect', (proxyRes, socket) => {
+      tunnelSock = socket;
+      if (proxyRes.statusCode !== 200) {
+        fail(Object.assign(new Error(`HTTP 代理 CONNECT 失败 (HTTP ${proxyRes.statusCode})`), { code: 'EPROXYCONNECT' }));
+        return;
+      }
+      tlsSock = tls.connect({ socket, servername: target.hostname });
+      tlsSock.once('error', fail);
+      const reqHeaders = {
+        ...headers,
+        Host: target.host,
+        'Accept-Encoding': 'identity',
+        Connection: 'close',
+      };
+      req = https.request({
+        host: target.hostname,
+        port: targetPort,
+        path: `${target.pathname}${target.search}`,
+        method: 'GET',
+        headers: reqHeaders,
+        agent: false,
+        createConnection: () => tlsSock,
+      }, (res) => {
+        const lenHdr = Number(res.headers['content-length']);
+        if (Number.isFinite(lenHdr) && lenHdr > maxBytes) {
+          fail(new Error(`更新包体积超出安全上限 (${Math.round(lenHdr / 1024 / 1024)}MB > ${Math.round(maxBytes / 1024 / 1024)}MB)`));
+          return;
+        }
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > maxBytes) {
+            fail(new Error(`更新包流式下载超出安全上限 (${Math.round(maxBytes / 1024 / 1024)}MB)`));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.once('error', fail);
+        res.once('end', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const buf = Buffer.concat(chunks, total);
+          const hdrs = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (Array.isArray(v)) {
+              for (const item of v) hdrs.append(k, String(item));
+            } else if (v !== undefined) {
+              hdrs.set(k, String(v));
+            }
+          }
+          const status = Number(res.statusCode || 0);
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            statusText: res.statusMessage || '',
+            headers: hdrs,
+            arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+            text: async () => buf.toString('utf8'),
+            json: async () => JSON.parse(buf.toString('utf8')),
+          });
+        });
+      });
+      req.once('error', fail);
+      req.end();
+    });
+    connectReq.end();
+  });
+}
+
 async function safeFetchWithRedirects(rawUrl, {
   fetchImpl = fetch,
   headers = {},
@@ -154,20 +365,58 @@ async function safeFetchWithRedirects(rawUrl, {
   allowedHosts = [],
   allowInsecure = false,
   maxRedirects = 5,
+  proxyUrl = '',
+  maxBytes = MAX_ARCHIVE_BYTES,
 } = {}) {
   let curUrl = rawUrl;
   const explicitHosts = (allowedHosts || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+  const resolvedProxy = fetchImpl === fetch ? resolveUpdateProxyUrl(proxyUrl) : '';
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     const parsed = assertSafeUpdateUrl(curUrl, { allowedHosts: explicitHosts, allowInsecure });
-    if (fetchImpl === fetch) {
-      await assertSafeResolvedHost(parsed.hostname.replace(/^\[|\]$/g, ''), { allowInsecure });
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
+    const canUseProxy = Boolean(resolvedProxy && parsed.protocol === 'https:' && !isPrivateOrLoopbackHost(hostname));
+
+    let res = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        if (fetchImpl === fetch && canUseProxy) {
+          try {
+            res = await httpsGetViaHttpProxy(curUrl, resolvedProxy, { headers, timeoutMs, maxBytes });
+          } catch (proxyErr) {
+            if (Number(maxBytes) > 0 && /超出安全上限/.test(String(proxyErr?.message || ''))) throw proxyErr;
+            // 若系统代理未开启或连接被拒，尝试直连兜底一次
+            await assertSafeResolvedHost(hostname, { allowInsecure });
+            res = await fetchImpl(curUrl, {
+              headers,
+              redirect: 'manual',
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+          }
+        } else {
+          if (fetchImpl === fetch) {
+            await assertSafeResolvedHost(hostname, { allowInsecure });
+          }
+          res = await fetchImpl(curUrl, {
+            headers,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        }
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0 && isTransientFetchError(err)) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        throw new Error(formatUpdaterFetchError(err, curUrl), { cause: err });
+      }
     }
-    const res = await fetchImpl(curUrl, {
-      headers,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    if (lastErr) throw new Error(formatUpdaterFetchError(lastErr, curUrl), { cause: lastErr });
+
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers?.get?.('location') || '';
       if (!loc) throw new Error(`更新服务器返回 ${res.status} 重定向但缺少 Location 头`);
@@ -967,6 +1216,7 @@ export async function checkPluginUpdate({
   allowedHosts = [],
   fetchImpl = fetch,
   allowInsecure = false,
+  proxyUrl = '',
 } = {}) {
   const local = getLocalVersionInfo(codeRoot);
   const slug = resolveRepoSlug(codeRoot, repo || local.repo);
@@ -977,6 +1227,7 @@ export async function checkPluginUpdate({
       timeoutMs: 12_000,
       allowedHosts,
       allowInsecure,
+      proxyUrl,
     });
     if (!res.ok) throw new Error(`拉取镜像版本清单失败（HTTP ${res.status}）`);
     const json = await res.json();
@@ -1020,6 +1271,7 @@ export async function checkPluginUpdate({
       timeoutMs: 12_000,
       allowedHosts,
       allowInsecure,
+      proxyUrl,
     });
   } catch (apiErr) {
     res = { ok: false, status: 0, errorMessage: apiErr?.message || String(apiErr) };
@@ -1044,6 +1296,7 @@ export async function checkPluginUpdate({
       timeoutMs: 12_000,
       allowedHosts,
       allowInsecure,
+      proxyUrl,
     });
     if (atomRes.ok) {
       const parsed = parseGithubAtomLatestCommit(await atomRes.text());
@@ -1071,6 +1324,7 @@ export async function checkPluginUpdate({
         timeoutMs: 6_000,
         allowedHosts,
         allowInsecure,
+        proxyUrl,
       });
       if (pkgRes.ok) {
         const pkgJson = await pkgRes.json();
@@ -1177,6 +1431,7 @@ export async function performOnlineUpdate({
   skipNpmInstall = false,
   allowInsecure = false,
   verifyInstalled = null,
+  proxyUrl = '',
 } = {}) {
   const dstDir = path.resolve(codeRoot);
   assertNotDirtyGitRepo(dstDir);
@@ -1205,13 +1460,13 @@ export async function performOnlineUpdate({
     if (manifestUrl) {
       const mUrl = assertSafeUpdateUrl(manifestUrl, { allowedHosts, allowInsecure });
       manifestTrustedHost = DEFAULT_ALLOWED_HOSTS.has(mUrl.hostname.toLowerCase());
-      const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, manifestUrl, allowedHosts, fetchImpl, allowInsecure });
+      const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, manifestUrl, allowedHosts, fetchImpl, allowInsecure, proxyUrl });
       if (check?.remote?.commitSha) remoteSha = check.remote.commitSha;
       if (!resolvedMirrorUrl && check?.remote?.archiveUrl) resolvedMirrorUrl = check.remote.archiveUrl;
       if (!resolvedHash && manifestTrustedHost && check?.remote?.sha256) resolvedHash = check.remote.sha256;
     } else if (slug && !resolvedMirrorUrl) {
       try {
-        const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, allowedHosts, fetchImpl, allowInsecure });
+        const check = await checkPluginUpdate({ codeRoot: dstDir, repo: slug, branch, allowedHosts, fetchImpl, allowInsecure, proxyUrl });
         if (check?.remote?.commitSha) remoteSha = check.remote.commitSha;
       } catch {}
     }
@@ -1226,15 +1481,28 @@ export async function performOnlineUpdate({
       throw new Error(`非 GitHub 官方域名的镜像包（${parsedArchive.hostname}）必须提供可信的 expectedSha256 校验值`);
     }
 
-    const res = await safeFetchWithRedirects(archiveUrl, {
-      fetchImpl,
-      headers: { 'User-Agent': 'tealbridge-open-starter-updater' },
-      timeoutMs: 90_000,
-      allowedHosts,
-      allowInsecure,
-    });
-    if (!res.ok) throw new Error(`下载更新包失败（HTTP ${res.status}）`);
-    const buf = await readResponseBytesWithLimit(res, MAX_ARCHIVE_BYTES);
+    let buf = null;
+    for (let dlAttempt = 0; dlAttempt < 2; dlAttempt += 1) {
+      try {
+        const res = await safeFetchWithRedirects(archiveUrl, {
+          fetchImpl,
+          headers: { 'User-Agent': 'tealbridge-open-starter-updater' },
+          timeoutMs: 90_000,
+          allowedHosts,
+          allowInsecure,
+          proxyUrl,
+        });
+        if (!res.ok) throw new Error(`下载更新包失败（HTTP ${res.status}）`);
+        buf = await readResponseBytesWithLimit(res, MAX_ARCHIVE_BYTES);
+        break;
+      } catch (dlErr) {
+        if (dlAttempt === 0 && fetchImpl === fetch && isTransientFetchError(dlErr)) {
+          await new Promise((r) => setTimeout(r, 400));
+          continue;
+        }
+        throw new Error(formatUpdaterFetchError(dlErr, archiveUrl), { cause: dlErr });
+      }
+    }
     verifyArchiveSha256(buf, resolvedHash);
 
     const extractDir = path.join(tmpBase, 'archive');

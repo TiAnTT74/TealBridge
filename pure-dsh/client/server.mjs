@@ -963,7 +963,8 @@ async function runClientUpdateCheck({ force = false } = {}) {
       repo: String(upd.repo || '').trim(),
       branch: String(upd.branch || 'main').trim(),
       manifestUrl: String(upd.manifestUrl || '').trim(),
-      allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : []
+      allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : [],
+      proxyUrl: String(upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
     });
     lastUpdateCheckAt = Date.now();
     updateState = {
@@ -1583,7 +1584,8 @@ const server = http.createServer(async (req, res) => {
         manifestUrl: String(upd.manifestUrl || '').trim(),
         mirrorArchiveUrl: String(upd.mirrorArchiveUrl || '').trim(),
         expectedSha256: String(upd.expectedSha256 || '').trim(),
-        allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : []
+        allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : [],
+        proxyUrl: String(upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim()
       });
       updateSucceeded = true;
       lastUpdateCheckAt = 0;

@@ -1385,6 +1385,44 @@ test('self-updater enforces HTTPS/allowlist/redirect checks and rolls back corru
       () => performOnlineUpdate({ codeRoot: badGitBridge, sourceTarballDir: stagingDir, skipNpmInstall: true }),
       /无法确认工作区状态/,
     );
+
+    // Proxy resolution, cause unwrapping & CONNECT error handling (without bypassing allowlist/SSRF)
+    const { resolveUpdateProxyUrl, formatUpdaterFetchError, httpsGetViaHttpProxy } = await import('../src/self-updater.js');
+    assert.equal(resolveUpdateProxyUrl('http=127.0.0.1:7890;https=127.0.0.1:7891'), 'http://127.0.0.1:7891/');
+    assert.equal(resolveUpdateProxyUrl('http://127.0.0.1:7890'), 'http://127.0.0.1:7890/');
+    const wrappedMsg = formatUpdaterFetchError(
+      new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) }),
+      'https://codeload.github.com/TiAnTT74/TealBridge/tar.gz/main',
+    );
+    assert.match(wrappedMsg, /codeload\.github\.com.*ECONNRESET/);
+    await assert.rejects(
+      () => performOnlineUpdate({
+        codeRoot,
+        mirrorArchiveUrl: 'https://127.0.0.1/evil.tar.gz',
+        proxyUrl: 'http://127.0.0.1:7890',
+        skipNpmInstall: true,
+      }),
+      /内网或本机/,
+    );
+    let sawConnect = '';
+    const httpMod = await import('node:http');
+    const proxySrv = httpMod.createServer();
+    proxySrv.on('connect', (req, clientSock) => {
+      sawConnect = req.url || '';
+      clientSock.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      clientSock.end();
+    });
+    await new Promise((r) => proxySrv.listen(0, '127.0.0.1', r));
+    try {
+      const pPort = proxySrv.address().port;
+      await assert.rejects(
+        () => httpsGetViaHttpProxy('https://codeload.github.com/TiAnTT74/TealBridge/tar.gz/main', `http://127.0.0.1:${pPort}`, { timeoutMs: 3000 }),
+        /HTTP 502/,
+      );
+      assert.equal(sawConnect, 'codeload.github.com:443');
+    } finally {
+      await new Promise((r) => proxySrv.close(r));
+    }
   } finally {
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
