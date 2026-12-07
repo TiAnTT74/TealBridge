@@ -48,6 +48,28 @@ export function isConversationNotFoundError(errText) {
     || /conversation\s+not\s+found/.test(low);
 }
 
+/**
+ * 解析 antigravity-oauth-token JSON 文本，兼容新版 `id_token_email` / `email` 与旧版 JWT `id_token`。
+ */
+export function parseCliAuthTokenPayload(raw) {
+  const text = String(raw || '').trim();
+  const parsed = text.startsWith('{') ? JSON.parse(text) : null;
+  const authMethod = String(parsed?.auth_method || '').trim();
+  let email = String(parsed?.id_token_email || parsed?.email || '').trim();
+  if (!email && typeof parsed?.id_token === 'string') {
+    const parts = parsed.id_token.split('.');
+    if (parts.length === 3) {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      email = String(payload?.email || '').trim();
+    }
+  }
+  return {
+    loggedIn: Boolean(parsed?.token || email),
+    email,
+    authMethod: authMethod || 'oauth'
+  };
+}
+
 /** 零 Token 探测代理端口是否能稳定连通 Google CLI 验证接口（不返回 EOF/代理错误）。 */
 async function probeGoogleChannelsViaProxy(proxyUrl, timeoutMs = 5000) {
   let proxyHost = '';
@@ -1969,21 +1991,9 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     try {
       if (fs.existsSync(tokenPath)) {
         const stat = fs.statSync(tokenPath);
-        const raw = fs.readFileSync(tokenPath, 'utf8').trim();
-        const parsed = raw.startsWith('{') ? JSON.parse(raw) : null;
-        const authMethod = String(parsed?.auth_method || '').trim();
-        let email = '';
-        if (typeof parsed?.id_token === 'string') {
-          const parts = parsed.id_token.split('.');
-          if (parts.length === 3) {
-            const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-            email = String(payload?.email || '').trim();
-          }
-        }
+        const raw = fs.readFileSync(tokenPath, 'utf8');
         return {
-          loggedIn: Boolean(parsed?.token || email),
-          email,
-          authMethod: authMethod || 'oauth',
+          ...parseCliAuthTokenPayload(raw),
           updatedAt: Math.round(stat.mtimeMs || 0),
           source: 'file'
         };

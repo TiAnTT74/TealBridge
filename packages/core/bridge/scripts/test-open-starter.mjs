@@ -1736,7 +1736,21 @@ test('antigravity-cli automatically clears missing conversationId and retries fr
   if (!fs.existsSync(cliPath)) return;
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
-  const { createAntigravityCli, isConversationNotFoundError } = await import(pathToFileURL(cliPath).href);
+  const { createAntigravityCli, isConversationNotFoundError, parseCliAuthTokenPayload } = await import(pathToFileURL(cliPath).href);
+
+  assert.deepEqual(
+    parseCliAuthTokenPayload(JSON.stringify({ token: 't1', auth_method: 'consumer', id_token_email: 'user@example.com' })),
+    { loggedIn: true, email: 'user@example.com', authMethod: 'consumer' },
+  );
+  assert.deepEqual(
+    parseCliAuthTokenPayload(JSON.stringify({ token: 't2', email: 'alt@example.com' })),
+    { loggedIn: true, email: 'alt@example.com', authMethod: 'oauth' },
+  );
+  const jwtPayload = Buffer.from(JSON.stringify({ email: 'legacy@example.com' }), 'utf8').toString('base64url');
+  assert.deepEqual(
+    parseCliAuthTokenPayload(JSON.stringify({ token: 't3', auth_method: 'oauth', id_token: `hdr.${jwtPayload}.sig` })),
+    { loggedIn: true, email: 'legacy@example.com', authMethod: 'oauth' },
+  );
 
   assert.equal(isConversationNotFoundError('agy.exe 未返回有效结果 (conversation "6a5e826c-9fb1-4123-a277-ba463a23d187" not found)'), true);
   assert.equal(isConversationNotFoundError('Error: conversation not found'), true);
