@@ -20,6 +20,28 @@ const DEFAULT_WORKSPACE_DIR = path.resolve(__CLI_DIR, '..', '..', 'agy-workspace
 const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 /**
+ * 将 Antigravity CLI 报错归类为 quota / auth / network / timeout / error，
+ * 确保登录凭据失效与资格验证拦截（含 authentication failed or timed out）优先落入 auth。
+ */
+export function classifyCliError(errText) {
+  const raw = String(errText || '').trim();
+  const low = raw.toLowerCase();
+  if (/429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|exhausted/i.test(low)) {
+    return { code: 'quota', title: '⚠️ 额度不足或触发限流（429 / Quota）' };
+  }
+  if (/unauthenticated|unauthorized|401|403|login|oauth|token|credential|not logged in|\bauthentication\b|auth[\s_-]?(?:failed|expired|required|error)|log back in|not eligible|verify your account/i.test(low)) {
+    return { code: 'auth', title: '🔑 账号未登录、凭据失效或需验证资格' };
+  }
+  if (/location is not supported|failed_precondition|econnrefused|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|eligibility check failed.*\beof\b|\beof\b|proxy|dial tcp|i\/o timeout|network|enotfound/i.test(low)) {
+    return { code: 'network', title: '🌐 代理端口未通、节点闪断(EOF)或地区受限' };
+  }
+  if (/超时|timeout|timed out/i.test(low)) {
+    return { code: 'timeout', title: '⏱️ 响应超时' };
+  }
+  return { code: 'error', title: '🚨 CLI 运行异常' };
+}
+
+/**
  * 判断 CLI 报错是否属于指定 conversation_id 在当前用户目录缺失（常见于切号或切换系统账户后）。
  * 命中时应清空失效会话 ID 并立即开新会话重试一次，避免陷入冷却并反复回落。
  */
@@ -556,24 +578,6 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   let lastAlertAt = 0;
   let lastAlertCategory = '';
   const ALERT_DEDUP_MS = 3 * 60 * 1000;
-
-  function classifyCliError(errText) {
-    const raw = String(errText || '').trim();
-    const low = raw.toLowerCase();
-    if (/429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|exhausted/i.test(low)) {
-      return { code: 'quota', title: '⚠️ 额度不足或触发限流（429 / Quota）' };
-    }
-    if (/unauthenticated|unauthorized|401|403|login|oauth|token|credential|not logged in/i.test(low)) {
-      return { code: 'auth', title: '🔑 账号未登录或凭据已失效' };
-    }
-    if (/location is not supported|failed_precondition|econnrefused|etimedout|proxy|dial tcp|i\/o timeout|network|enotfound/i.test(low)) {
-      return { code: 'network', title: '🌐 代理端口未通或节点地区受限' };
-    }
-    if (/超时|timeout|timed out/i.test(low)) {
-      return { code: 'timeout', title: '⏱️ 响应超时' };
-    }
-    return { code: 'error', title: '🚨 CLI 运行异常' };
-  }
 
   function maybeBuildOwnerAlert(key, errText, { fallbackToDsh = true, alreadyActed = false } = {}) {
     const now = Date.now();

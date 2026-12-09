@@ -412,9 +412,9 @@
   .diag-textarea{width:100%;height:260px;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--shell);color:var(--text);font-family:var(--font-mono);font-size:11px;line-height:1.45;resize:vertical}
 
   /* ── 轻提示 Toast（纯 transform + opacity）── */
-  .toast{position:fixed;left:50%;bottom:24px;transform:translate3d(-50%,8px,0);background:var(--toast-bg);color:var(--toast-fg);padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .16s ease-out,transform .2s var(--spring);will-change:transform,opacity;box-shadow:var(--shadow-pop);z-index:120}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate3d(-50%,8px,0);max-width:min(90vw,560px);text-align:center;line-height:1.45;background:var(--toast-bg);color:var(--toast-fg);padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .16s ease-out,transform .2s var(--spring);will-change:transform,opacity;box-shadow:var(--shadow-pop);z-index:120}
   .toast.show{opacity:1;transform:translate3d(-50%,0,0)}
-  .toast.err{background:var(--err);color:#fff}
+  .toast.err{background:var(--err);color:#fff;border-radius:14px;padding:10px 18px}
 
   /* ── 响应式断点 ── */
   @media (max-width: 980px){
@@ -625,7 +625,7 @@ function toast(msg, isErr) {
   el.textContent = msg;
   el.className = 'toast show' + (isErr ? ' err' : '');
   clearTimeout(el._t);
-  el._t = setTimeout(() => { el.className = 'toast'; }, 3600);
+  el._t = setTimeout(() => { el.className = 'toast'; }, isErr ? 7000 : 3600);
 }
 
 // ── 顶部页签滑动指示器（等宽标签 + 纯 translate3d 合成）──────────────────

@@ -1835,3 +1835,117 @@ test('antigravity-cli automatically clears missing conversationId and retries fr
     }
   }
 });
+
+test('antigravity-cli classifies authentication/eligibility errors as auth and never schedules zero-token recovery probes', async () => {
+  const cliPath = path.join(BRIDGE_DIR, 'src', 'antigravity-cli.js');
+  if (!fs.existsSync(cliPath)) return;
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const mod = await import(pathToFileURL(cliPath).href);
+  const { createAntigravityCli, classifyCliError } = mod;
+
+  assert.equal(classifyCliError('Authentication expired. Please log back in.').code, 'auth');
+  assert.equal(classifyCliError('authentication failed or timed out').code, 'auth');
+  assert.equal(classifyCliError('Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.').code, 'auth');
+  assert.equal(classifyCliError('Eligibility check failed: read EOF').code, 'network');
+  assert.equal(classifyCliError('请求超时 timed out').code, 'timeout');
+  if (typeof mod.isTransientNetworkCliError === 'function') {
+    assert.equal(mod.isTransientNetworkCliError('authentication failed or timed out'), false);
+    assert.equal(mod.isTransientNetworkCliError('Authentication expired. Please log back in.'), false);
+    assert.equal(mod.isTransientNetworkCliError('Eligibility check failed: read EOF'), true);
+  }
+
+  const cliDir = makeTempDir('tealbridge-auth-classify-');
+  try {
+    const mockSpawn = () => {
+      const child = new EventEmitter();
+      child.pid = 9555;
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      child.stdin = new PassThrough();
+      child.kill = () => {};
+      setTimeout(() => {
+        child.stderr.write('authentication failed or timed out\n');
+        child.stderr.end();
+        child.stdout.end();
+        child.emit('exit', 1, null);
+        child.emit('close', 1, null);
+      }, 10);
+      return child;
+    };
+    let probeCalls = 0;
+    const cli = createAntigravityCli({
+      cfg: { antigravityCli: { enabled: true, cliPath: process.execPath, workspaceDir: cliDir, persistentEnabled: false, cooldownAfterErrorMs: 1600 } },
+      stateDir: cliDir,
+      spawnImpl: mockSpawn,
+      probeChannelsImpl: async () => { probeCalls += 1; return { ok: true }; },
+    });
+    const res = await cli.runTurn({ key: 'group:736784939', promptText: 'hi' });
+    assert.equal(res.ok, false);
+    const alert = cli.maybeBuildOwnerAlert('group:736784939', res.error, { fallbackToDsh: false });
+    assert.match(alert, /账号未登录|凭据失效|验证资格/);
+    if (fs.existsSync(path.join(cliDir, 'antigravity-cli-state.json'))) {
+      const saved = JSON.parse(fs.readFileSync(path.join(cliDir, 'antigravity-cli-state.json'), 'utf8'));
+      if (saved?.runtime?.pendingRecoveryNotify) {
+        assert.equal(saved.runtime.pendingRecoveryNotify.code, 'auth');
+      }
+    }
+    assert.equal(probeCalls, 0);
+  } finally {
+    fs.rmSync(cliDir, { recursive: true, force: true });
+  }
+});
+
+test('bridge-control stops legacy isolation tasks when allowed and fails fast with actionable error when blocked', async () => {
+  const controlPath = path.resolve(__dirname, '..', '..', 'client', 'bridge-control.mjs');
+  const { stopBridgeWithIsolation, formatPort3100StopFailure } = await import(pathToFileURL(controlPath).href);
+
+  // Case 1: legacy Hakimi-Bridge stops cleanly via schtasks /end
+  let portUp = true;
+  const endedTasks = [];
+  const resOk = await stopBridgeWithIsolation({
+    primaryTask: 'TealBridge-Bridge',
+    runSchtasks: async (args) => {
+      if (args[0] === '/query' && args[2] === 'Hakimi-Bridge') return { ok: true };
+      if (args[0] === '/end' && args[2] === 'Hakimi-Bridge') {
+        endedTasks.push(args[2]);
+        portUp = false;
+        return { ok: true };
+      }
+      return { ok: false };
+    },
+    processes: async () => [],
+    killPids: async () => 0,
+    probePort: async () => portUp,
+    sleep: async () => {},
+    getIsolationStatus: async () => ({ taskExists: false }),
+  });
+  assert.deepEqual(endedTasks, ['Hakimi-Bridge']);
+  assert.equal(resOk.legacyTaskStopped, true);
+
+  // Case 2: cross-user legacy isolation HakimiBot blocks termination -> fast explicit error without 20s stall
+  let pollCount = 0;
+  await assert.rejects(
+    () => stopBridgeWithIsolation({
+      primaryTask: 'TealBridge-Bridge',
+      runSchtasks: async () => ({ ok: false }),
+      processes: async () => [{ ProcessId: 4001, Name: 'node.exe', CommandLine: '' }],
+      killPids: async () => 0,
+      probePort: async () => { pollCount += 1; return true; },
+      sleep: async () => {},
+      getIsolationStatus: async () => ({
+        taskExists: false,
+        legacyTaskName: 'Hakimi-Bridge',
+        legacyTaskUser: 'HakimiBot',
+        legacyTaskRunning: true,
+      }),
+    }),
+    /迁移旧隔离.*Hakimi-Bridge|Hakimi-Bridge.*HakimiBot.*迁移旧隔离/,
+  );
+  assert.equal(pollCount <= 4, true, `跨账户无法结束时应快速失败而不是等 40 轮（实际=${pollCount}）`);
+
+  assert.match(
+    formatPort3100StopFailure({ taskExists: true, taskName: 'TealBridge-Bridge', taskUser: 'TealBridgeBot', taskRunning: true }),
+    /隔离管理.*TealBridgeBot|TealBridgeBot.*隔离管理/,
+  );
+});

@@ -31,10 +31,33 @@ const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 export function isTransientNetworkCliError(errText) {
   const low = String(errText || '').trim().toLowerCase();
   if (!low) return false;
-  if (/invalid model selection|--effort is not supported|429|resource_exhausted|quota|too many requests|401|403|unauthorized|unauthenticated|not logged in|location is not supported/i.test(low)) {
+  if (/invalid model selection|--effort is not supported|429|resource_exhausted|quota|too many requests|401|403|unauthorized|unauthenticated|not logged in|\bauthentication\b|log back in|not eligible|verify your account|location is not supported/i.test(low)) {
     return false;
   }
   return /\beof\b|eligibility check failed.*(?:eof|timeout|timed out|reset|connection|broken pipe)|there was a network issue|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|unexpected eof|connection reset|假成功空返/i.test(low);
+}
+
+/**
+ * 将 Antigravity CLI 报错归类为 quota / auth / network / timeout / error，
+ * 确保登录凭据失效与资格验证拦截（含 authentication failed or timed out）优先落入 auth，
+ * 避免被误判为网络超时并触发无凭据的“假回连”探活循环。
+ */
+export function classifyCliError(errText) {
+  const raw = String(errText || '').trim();
+  const low = raw.toLowerCase();
+  if (/429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|exhausted/i.test(low)) {
+    return { code: 'quota', title: '⚠️ 额度不足或触发限流（429 / Quota）' };
+  }
+  if (/unauthenticated|unauthorized|401|403|login|oauth|token|credential|not logged in|\bauthentication\b|auth[\s_-]?(?:failed|expired|required|error)|log back in|not eligible|verify your account/i.test(low)) {
+    return { code: 'auth', title: '🔑 账号未登录、凭据失效或需验证资格' };
+  }
+  if (/location is not supported|failed_precondition|econnrefused|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|eligibility check failed.*\beof\b|\beof\b|proxy|dial tcp|i\/o timeout|network|enotfound/i.test(low)) {
+    return { code: 'network', title: '🌐 代理端口未通、节点闪断(EOF)或地区受限' };
+  }
+  if (/超时|timeout|timed out/i.test(low)) {
+    return { code: 'timeout', title: '⏱️ 响应超时' };
+  }
+  return { code: 'error', title: '🚨 CLI 运行异常' };
 }
 
 /**
@@ -869,24 +892,6 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   let lastAlertAt = 0;
   let lastAlertCategory = '';
   const ALERT_DEDUP_MS = 3 * 60 * 1000;
-
-  function classifyCliError(errText) {
-    const raw = String(errText || '').trim();
-    const low = raw.toLowerCase();
-    if (/429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|exhausted/i.test(low)) {
-      return { code: 'quota', title: '⚠️ 额度不足或触发限流（429 / Quota）' };
-    }
-    if (/unauthenticated|unauthorized|401|403|login|oauth|token|credential|not logged in/i.test(low)) {
-      return { code: 'auth', title: '🔑 账号未登录或凭据已失效' };
-    }
-    if (/location is not supported|failed_precondition|econnrefused|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|eligibility check failed.*\beof\b|\beof\b|proxy|dial tcp|i\/o timeout|network|enotfound/i.test(low)) {
-      return { code: 'network', title: '🌐 代理端口未通、节点闪断(EOF)或地区受限' };
-    }
-    if (/超时|timeout|timed out/i.test(low)) {
-      return { code: 'timeout', title: '⏱️ 响应超时' };
-    }
-    return { code: 'error', title: '🚨 CLI 运行异常' };
-  }
 
   function maybeBuildOwnerAlert(key, errText, { fallbackToDsh = true, alreadyActed = false } = {}) {
     const now = Date.now();

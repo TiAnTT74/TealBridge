@@ -23,6 +23,7 @@ import { createDiagnostics } from './diagnostics.mjs';
 import { resolveDataDir, setCodeRoot } from '../../packages/core/bridge/src/runtime-paths.js';
 import { checkPluginUpdate, getLocalVersionInfo, performOnlineUpdate } from '../../packages/core/bridge/src/self-updater.js';
 import { createClientSecurity, hardenTokenFileWin32, sanitizeBridgeProxyPath } from '../../packages/core/client/client-http-guard.mjs';
+import { stopBridgeWithIsolation } from '../../packages/core/client/bridge-control.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(HERE, '..');
@@ -360,24 +361,22 @@ async function launchIsolationWizard({ action = 'setup', botUser = 'TealBridgeBo
 }
 
 async function stopBridge() {
-  const hasTask = (await runSchtasks(['/query', '/tn', BRIDGE_BOT_TASK])).ok;
-  if (hasTask) {
-    await runSchtasks(['/end', '/tn', BRIDGE_BOT_TASK], 8000);
+  try {
+    return await stopBridgeWithIsolation({
+      primaryTask: BRIDGE_BOT_TASK,
+      lockFile: path.join(DATA_DIR, 'state', 'bridge.lock'),
+      runSchtasks,
+      processes,
+      killPids,
+      probePort: probe,
+      sleep,
+      getIsolationStatus,
+      unlinkSync: fs.unlinkSync,
+    });
+  } finally {
+    procCache.at = 0;
+    isolationCache.at = 0;
   }
-  // 先杀守护窗口：只杀 node 会被 start.bat 的循环 5 秒后重拉，两个实例抢 3100
-  const rows = await processes();
-  const guardPids = rows.filter((r) => String(r.Name) === 'cmd.exe'
-    && String(r.CommandLine || '').includes('start.bat')
-    && !String(r.CommandLine || '').includes('restart.bat')
-    && !String(r.CommandLine || '').includes('1199')).map((r) => Number(r.ProcessId));
-  await killPids(guardPids, 'guard');
-  const bridgePids = rows.filter((r) => String(r.Name) === 'node.exe' && String(r.CommandLine || '').includes('src/bridge.js')).map((r) => Number(r.ProcessId));
-  await killPids(bridgePids, 'bridge');
-  for (let i = 0; i < 40; i += 1) { if (!(await probe(3100))) break; await sleep(500); }
-  try { fs.unlinkSync(path.join(DATA_DIR, 'state', 'bridge.lock')); } catch {}
-  procCache.at = 0;
-  isolationCache.at = 0;
-  return { killed: guardPids.length + bridgePids.length, taskStopped: hasTask };
 }
 
 async function startBridge() {
