@@ -334,7 +334,7 @@ function decompressorFor(contentEncoding) {
  * 手工 `readable.pipe(gunzip)` 时 gunzip 出错会变成**未捕获异常**直接带走进程
  * （本文件是被桥接和 MCP server 共用的热路径，绝对不能抛到顶层）。
  */
-function decodeBodyStream(res, decompressor, byteLimit) {
+export function decodeBodyStream(res, decompressor, byteLimit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -354,14 +354,13 @@ function decodeBodyStream(res, decompressor, byteLimit) {
         callback();
       },
     });
-    const source = decompressor ? res.pipe(decompressor) : res;
-    pipeline(source, sink, (error) => {
+    const streams = decompressor ? [res, decompressor, sink] : [res, sink];
+    pipeline(streams, (error) => {
       // 无论成败都要把源头关掉，避免残留连接把 keep-alive 池占满。
       decompressor?.destroy();
       res.destroy();
       if (error) {
-        // 解压失败（截断/损坏的压缩流）按网络层失败处理：换地址重试是合理的。
-        reject(error);
+        reject(res._tooLargeError || error);
         return;
       }
       resolve(Buffer.concat(chunks));
@@ -417,7 +416,11 @@ function attemptOnce(url, address, limit, binary, budgetMs) {
         timeout: budgetMs,
       }, (res) => {
         response = res;
-        res.on('error', (error) => fail(error, true));
+        res.on('error', (error) => {
+          const err = res._tooLargeError || error;
+          const isTooLarge = err?.code === 'ETOOLARGE';
+          fail(err, !isTooLarge);
+        });
         res.on('aborted', () => {
           if (res._tooLargeError) fail(res._tooLargeError, false);
           else fail(new Error('响应体读取中断'), true);

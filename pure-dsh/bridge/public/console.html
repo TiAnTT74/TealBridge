@@ -5936,16 +5936,20 @@ function buildAgyCliModelFamilies(rawModels) {
     const match = id.match(/^(.+)-(low|medium|high|xhigh|max)$/i);
     if (match) {
       const baseId = match[1];
+      const baseKey = baseId.toLowerCase();
       const effort = match[2].toLowerCase();
       const baseLabel = rawLabel.replace(/\s*\((?:low|medium|high|xhigh|max)\)\s*$/i, '').trim() || baseId;
-      let fam = families.get(baseId);
+      let fam = families.get(baseKey);
       if (!fam) {
         fam = { baseId, label: baseLabel, variants: new Map(), efforts: [] };
-        families.set(baseId, fam);
+        families.set(baseKey, fam);
       }
       fam.variants.set(effort, id);
-    } else if (!families.has(id)) {
-      families.set(id, { baseId: id, label: rawLabel, variants: new Map(), efforts: [] });
+    } else {
+      const baseKey = id.toLowerCase();
+      if (!families.has(baseKey)) {
+        families.set(baseKey, { baseId: id, label: rawLabel, variants: new Map(), efforts: [] });
+      }
     }
   }
   for (const fam of families.values()) {
@@ -5962,19 +5966,22 @@ let agyCliModelFamilies = buildAgyCliModelFamilies(AGY_FALLBACK_RAW_MODELS);
 
 function splitAgyCliModel(rawModelId, fallbackEffort = 'low') {
   const raw = String(rawModelId || '').trim();
+  const rawLow = raw.toLowerCase();
   const fb = String(fallbackEffort || 'low').trim().toLowerCase();
   if (!raw) return { baseId: '', effort: fb };
   for (const fam of agyCliModelFamilies.values()) {
     for (const [ef, fullId] of fam.variants.entries()) {
-      if (fullId === raw) return { baseId: fam.baseId, effort: ef };
+      if (String(fullId).toLowerCase() === rawLow) return { baseId: fam.baseId, effort: ef };
     }
   }
-  if (agyCliModelFamilies.has(raw)) {
-    return { baseId: raw, effort: fb };
+  const exactFam = agyCliModelFamilies.get(rawLow);
+  if (exactFam) {
+    return { baseId: exactFam.baseId, effort: fb };
   }
   const m = raw.match(/^(.+)-(low|medium|high|xhigh|max)$/i);
-  if (m && agyCliModelFamilies.has(m[1])) {
-    return { baseId: m[1], effort: m[2].toLowerCase() };
+  if (m) {
+    const baseFam = agyCliModelFamilies.get(m[1].toLowerCase());
+    if (baseFam) return { baseId: baseFam.baseId, effort: m[2].toLowerCase() };
   }
   return { baseId: raw, effort: fb };
 }
@@ -5983,7 +5990,7 @@ function syncAgyCliEffortOptions(preferredEffort) {
   const md = document.getElementById('agyCliModel');
   const ef = document.getElementById('agyCliEffort');
   if (!md || !ef) return;
-  const fam = agyCliModelFamilies.get(String(md.value || '').trim());
+  const fam = agyCliModelFamilies.get(String(md.value || '').trim().toLowerCase());
   const want = String(preferredEffort || ef.value || agyCliLastConfigEffort || 'low').trim().toLowerCase();
   const allowed = (fam && fam.efforts.length > 0) ? fam.efforts : ['low', 'medium', 'high', 'xhigh'];
   ef.innerHTML = '';
@@ -6002,7 +6009,7 @@ function syncAgyCliEffortOptions(preferredEffort) {
 function composeAgyCliModelSelection() {
   const baseId = String(document.getElementById('agyCliModel')?.value || '').trim();
   const selectedEffort = String(document.getElementById('agyCliEffort')?.value || 'low').trim().toLowerCase();
-  const fam = agyCliModelFamilies.get(baseId);
+  const fam = agyCliModelFamilies.get(baseId.toLowerCase());
   if (fam && fam.efforts.length > 0) {
     const eff = fam.variants.has(selectedEffort) ? selectedEffort : fam.efforts[0];
     return { model: fam.variants.get(eff), effort: eff };
@@ -6013,17 +6020,18 @@ function composeAgyCliModelSelection() {
 function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
   const md = document.getElementById('agyCliModel');
   if (!md || !Array.isArray(models) || !models.length) return;
-  const prevSelection = rawSelectedModel !== undefined
-    ? splitAgyCliModel(rawSelectedModel, preferredEffort)
-    : {
-        baseId: String(md.value || '').trim(),
-        effort: String(document.getElementById('agyCliEffort')?.value || agyCliLastConfigEffort || 'low').trim().toLowerCase()
-      };
+  // 先拿到当前选中的原始值，再重建 family 表，并始终用「新表」重新拆分，
+  // 防止首次静默抓取晚于 refreshAntigravityCli 返回时把新模型永远锁在「CLI 未返回」。
+  const rawCurrent = rawSelectedModel !== undefined
+    ? String(rawSelectedModel || '').trim()
+    : String(md.value || agyCliLastConfigModel || '').trim();
+  const rawEffort = rawSelectedModel !== undefined
+    ? preferredEffort
+    : String(document.getElementById('agyCliEffort')?.value || agyCliLastConfigEffort || 'low');
   agyCliModelFamilies = buildAgyCliModelFamilies(models);
-  const keepSplit = rawSelectedModel !== undefined
-    ? splitAgyCliModel(rawSelectedModel, prevSelection.effort)
-    : prevSelection;
-  const keepBase = keepSplit.baseId || String(agyCliLastConfigModel ? splitAgyCliModel(agyCliLastConfigModel, agyCliLastConfigEffort).baseId : '');
+  const keepSplit = splitAgyCliModel(rawCurrent, rawEffort);
+  const keepBase = keepSplit.baseId;
+  const keepBaseLow = keepBase.toLowerCase();
   const groups = [
     { label: 'Gemini 系列', items: [] },
     { label: 'Claude 系列', items: [] },
@@ -6044,7 +6052,7 @@ function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
       const opt = document.createElement('option');
       opt.value = fam.baseId;
       opt.textContent = fam.label && fam.label !== fam.baseId ? `${fam.label} (${fam.baseId})` : fam.baseId;
-      if (fam.baseId === keepBase) foundKeep = true;
+      if (fam.baseId.toLowerCase() === keepBaseLow) foundKeep = true;
       og.appendChild(opt);
     }
     md.appendChild(og);

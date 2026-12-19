@@ -537,7 +537,7 @@
             <button id="stopAll" class="danger pill-btn" type="button" style="flex:1">全部停止</button>
           </div>
           <div class="rail-sync-row">
-            <span class="rail-ver" id="clientVersionTag">版本号 V1.0.2</span>
+            <span class="rail-ver" id="clientVersionTag">版本号 V1.0.4</span>
             <span class="rail-sync" id="footInfo">—</span>
           </div>
         </div>
@@ -936,11 +936,11 @@ function syncUpdateUI(upd) {
   if (!upd) return;
   const local = upd.local || {};
   if (verEl) {
-    verEl.textContent = `版本号 ${fmtVerBadge(local, '1.0.2')}`;
+    verEl.textContent = `版本号 ${fmtVerBadge(local, '1.0.4')}`;
   }
   const hasUpd = Boolean(upd.hasUpdate && upd.remote);
   const rSha = String(upd.remote?.commitSha || upd.remote?.version || '').trim();
-  const rVerLabel = fmtVerBadge(upd.remote, local.displayVersion || '1.0.2');
+  const rVerLabel = fmtVerBadge(upd.remote, local.displayVersion || '1.0.4');
   if (pill) {
     pill.hidden = !hasUpd;
     pill.textContent = hasUpd ? `新版本 ${rVerLabel}` : '发现新版本';
@@ -1157,7 +1157,7 @@ async function openUpdateModal() {
       syncUpdateUI(res);
       const loc = res.local || {};
       modTa.value = buildModUpdatePrompt(loc, res.remote || null);
-      const locText = `当前本地：${fmtVerBadge(loc, '1.0.2')}`;
+      const locText = `当前本地：${fmtVerBadge(loc, '1.0.4')}`;
       if (!res.ok || res.error) {
         mainLine.textContent = '⚠️ 检查更新未完成';
         subLine.textContent = `${locText}\n原因：${res.error || '请求失败'}`;
@@ -1166,7 +1166,7 @@ async function openUpdateModal() {
           applyBtn.hidden = false;
         }
       } else if (res.hasUpdate && res.remote) {
-        const rVerLabel = fmtVerBadge(res.remote, loc.displayVersion || '1.0.2');
+        const rVerLabel = fmtVerBadge(res.remote, loc.displayVersion || '1.0.4');
         mainLine.textContent = `🎉 发现上游新版本：${rVerLabel}`;
         subLine.textContent = `${locText} ｜ 最新提交：${res.remote.commitMessage || '无提交说明'}（升级只覆盖代码，配置与记忆数据完整保留）`;
         applyBtn.hidden = false;

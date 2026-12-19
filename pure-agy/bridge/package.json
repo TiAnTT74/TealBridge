@@ -1,6 +1,6 @@
 {
   "name": "@tealbridge/pure-agy",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
   "description": "TealBridge (青桥) - Standard OneBot v11 + Generic Webhook / Satori v1 / QQ Bot OpenAPI v2 + Antigravity CLI / OpenAI AI QQ Bridge",

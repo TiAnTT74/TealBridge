@@ -1880,9 +1880,9 @@ test('antigravity-cli classifies authentication/eligibility errors as auth and n
       spawnImpl: mockSpawn,
       probeChannelsImpl: async () => { probeCalls += 1; return { ok: true }; },
     });
-    const res = await cli.runTurn({ key: 'group:736784939', promptText: 'hi' });
+    const res = await cli.runTurn({ key: 'group:900001', promptText: 'hi' });
     assert.equal(res.ok, false);
-    const alert = cli.maybeBuildOwnerAlert('group:736784939', res.error, { fallbackToDsh: false });
+    const alert = cli.maybeBuildOwnerAlert('group:900001', res.error, { fallbackToDsh: false });
     assert.match(alert, /账号未登录|凭据失效|验证资格/);
     if (fs.existsSync(path.join(cliDir, 'antigravity-cli-state.json'))) {
       const saved = JSON.parse(fs.readFileSync(path.join(cliDir, 'antigravity-cli-state.json'), 'utf8'));
@@ -2028,8 +2028,11 @@ test('antigravity-cli parses dynamic models list, suppresses --effort on suffixe
     const r2 = await cli.listModels();
     assert.equal(r2.cached, true);
     assert.equal(calls, 1);
+    const rCooldown = await cli.listModels({ force: true });
+    assert.equal(rCooldown.cached, true, '5 秒冷却内强制刷新应直接命中缓存防刷子进程');
+    assert.equal(calls, 1);
     shouldFail = true;
-    const r3 = await cli.listModels({ force: true });
+    const r3 = await cli.listModels({ force: true, minForceCooldownMs: 0 });
     assert.equal(r3.ok, false);
     assert.equal(r3.stale, true);
     assert.equal(r3.models.length, 3);
@@ -2091,7 +2094,79 @@ test('token-ledger maybeCompact avoids rewrite storm when baselines + samples ex
     assert.equal(logs.filter((l) => l.includes('已淘汰最旧')).length, 1);
     assert.equal(ledger.stats().samples, 200);
     assert.equal(ledger.stats().journalLines, 241);
+
+    // 验证省略 turn/seq 时仍使用单调递增序号，满容量不发生碰撞丢记
+    const okAuto1 = ledger.recordUsage({
+      sessionId: 'agy:conv-auto',
+      key: 'private:1002',
+      model: 'gemini-helium-low',
+      provider: 'antigravity-cli',
+      buckets: { cacheMiss: 10, cacheHit: 0, cacheWrite: 0, output: 5 },
+      t: 2211,
+    });
+    const okAuto2 = ledger.recordUsage({
+      sessionId: 'agy:conv-auto',
+      key: 'private:1002',
+      model: 'gemini-helium-low',
+      provider: 'antigravity-cli',
+      buckets: { cacheMiss: 10, cacheHit: 0, cacheWrite: 0, output: 5 },
+      t: 2212,
+    });
+    assert.equal(okAuto1, true);
+    assert.equal(okAuto2, true);
   } finally {
     fs.rmSync(tlDir, { recursive: true, force: true });
   }
+
+  // 验证 compact() 失败后触发 30s 退避，后续写入不再每条都重写失败
+  const failDir = makeTempDir('tealbridge-ledger-backoff-');
+  try {
+    const failLogs = [];
+    const targetFile = path.join(failDir, 'token-usage.jsonl');
+    const ledgerFail = createTokenLedger({
+      file: targetFile,
+      maxLines: 20,
+      now: () => 1_000_000,
+      log: (...args) => failLogs.push(args.join(' ')),
+    });
+    // 用同名目录阻断 renameSync 模拟 Windows EPERM/EBUSY 占用
+    if (fs.existsSync(targetFile)) fs.unlinkSync(targetFile);
+    fs.mkdirSync(targetFile);
+    assert.equal(ledgerFail.compact(), false);
+    assert.equal(failLogs.filter((l) => l.includes('压缩失败')).length, 1);
+    for (let i = 0; i < 30; i += 1) {
+      ledgerFail.recordUsage({
+        sessionId: 'agy:conv-backoff',
+        key: 'private:1003',
+        model: 'gemini-helium-low',
+        provider: 'antigravity-cli',
+        buckets: { cacheMiss: 1, cacheHit: 0, cacheWrite: 0, output: 1 },
+        t: 1000 + i,
+        turn: i + 1,
+        step: 1,
+        seq: i + 1,
+      });
+    }
+    assert.equal(failLogs.filter((l) => l.includes('压缩失败')).length, 1, '退避窗口内不应重复触发 compact 失败风暴');
+  } finally {
+    fs.rmSync(failDir, { recursive: true, force: true });
+  }
+});
+
+test('safe-fetch decodeBodyStream marks res._tooLargeError for both plain and gzip streams', async () => {
+  const { Readable } = await import('node:stream');
+  const { decodeBodyStream } = await import('../src/safe-fetch.js');
+
+  const plainRes = Readable.from([Buffer.alloc(64, 0x41)]);
+  await assert.rejects(() => decodeBodyStream(plainRes, null, 16), (err) => err?.code === 'ETOOLARGE');
+  assert.equal(plainRes._tooLargeError?.code, 'ETOOLARGE');
+
+  const gzBuf = zlib.gzipSync(Buffer.alloc(128, 0x42));
+  const gzRes = Readable.from([gzBuf]);
+  await assert.rejects(() => decodeBodyStream(gzRes, zlib.createGunzip(), 16), (err) => err?.code === 'ETOOLARGE');
+  assert.equal(gzRes._tooLargeError?.code, 'ETOOLARGE');
+
+  const badGzRes = Readable.from([Buffer.from('not-gzip-data')]);
+  await assert.rejects(() => decodeBodyStream(badGzRes, zlib.createGunzip(), 1024), (err) => err?.code !== 'ETOOLARGE');
+  assert.equal(badGzRes._tooLargeError, undefined);
 });

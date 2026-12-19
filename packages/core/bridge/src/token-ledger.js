@@ -192,6 +192,8 @@ export function createTokenLedger({
   let journalLines = 0;
   let lastIngestAt = 0;
   let lastCompactedAt = 0;
+  let compactBackoffUntil = 0;
+  let autoSeq = 0;
   let droppedLines = 0;
 
   function keyOf(sessionId) {
@@ -388,6 +390,7 @@ export function createTokenLedger({
       fs.renameSync(tmp, file);
       journalLines = out.length;
       evictedDirty = false;
+      compactBackoffUntil = 0;
       lastCompactedAt = now();
       rebuildFactIndex();
       return true;
@@ -395,6 +398,8 @@ export function createTokenLedger({
       if (tmp) {
         try { fs.unlinkSync(tmp); } catch {}
       }
+      // 失败后短暂退避 30s，避免 Windows 杀软/备份占锁 EPERM 时每来一条记录就全量同步重写
+      compactBackoffUntil = now() + 30_000;
       log('token 账本：压缩失败', error?.message ?? error);
       return false;
     }
@@ -464,10 +469,11 @@ export function createTokenLedger({
   }
 
   function maybeCompact() {
+    if (compactBackoffUntil > 0 && now() < compactBackoffUntil) return;
     // journalLines 包含 baselines + samples + evicted 总行数；旧逻辑拿它直接和 maxLines（逐轮明细上限）比较，
     // 当 samples 压到 maxLines 但还有基线/淘汰汇总时，journalLines 永久 > maxLines，导致每条记录都全量同步重写。
     // 这里按「逐轮明细滞后窗口 + 磁盘冗余行数（被覆盖旧行）」触发，既控体积又彻底消除压缩风暴。
-    const evictSlack = maxLines >= 200 ? Math.min(1000, Math.round(maxLines * 0.05)) : 0;
+    const evictSlack = maxLines >= 20 ? Math.min(1000, Math.max(5, Math.round(maxLines * 0.05))) : 0;
     const staleLimit = Math.max(50, Math.round(maxLines * 0.05));
     const liveLines = baselines.size + samples.size + evicted.size;
     const staleLines = journalLines - liveLines;
@@ -1358,9 +1364,11 @@ export function createTokenLedger({
   } = {}) {
     if (!buckets) return false;
     const b = normalizeUsage(buckets);
-    const turnVal = Number.isFinite(Number(turn)) ? Number(turn) : (samples.size + 1);
+    autoSeq = Math.max(autoSeq + 1, Date.now());
+    const fallbackSeq = autoSeq;
+    const turnVal = Number.isFinite(Number(turn)) ? Number(turn) : fallbackSeq;
     const stepVal = Number.isFinite(Number(step)) ? Number(step) : 1;
-    const seqVal = Number.isFinite(Number(seq)) ? Number(seq) : (samples.size + 1);
+    const seqVal = Number.isFinite(Number(seq)) ? Number(seq) : fallbackSeq;
     const rec = {
       k: 'turn',
       t,

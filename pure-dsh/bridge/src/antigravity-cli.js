@@ -1688,13 +1688,17 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   let modelsCache = null;
   let modelsInFlight = null;
 
-  async function listModels({ force = false, cacheTtlMs = 5 * 60 * 1000 } = {}) {
+  async function listModels({ force = false, cacheTtlMs = 5 * 60 * 1000, minForceCooldownMs = 5000 } = {}) {
     const now = Date.now();
-    const cacheKey = `${config.cliPath || ''}|${config.proxyUrl || ''}`;
-    if (!force && modelsCache && modelsCache.ok && modelsCache.cacheKey === cacheKey && (now - modelsCache.fetchedAt) < cacheTtlMs) {
-      return { ok: true, models: modelsCache.models, cached: true, fetchedAt: modelsCache.fetchedAt };
+    const bin = String(config.cliPath || '').trim() || detectCliBinary('');
+    const cacheKey = `${bin || ''}|${config.proxyUrl || ''}`;
+    if (modelsCache && modelsCache.ok && modelsCache.cacheKey === cacheKey) {
+      const age = now - modelsCache.fetchedAt;
+      if ((!force && age < cacheTtlMs) || (force && age < minForceCooldownMs)) {
+        return { ok: true, models: modelsCache.models, cached: true, fetchedAt: modelsCache.fetchedAt };
+      }
     }
-    if (!config.cliPath || !fs.existsSync(config.cliPath)) {
+    if (!bin || !fs.existsSync(bin)) {
       return {
         ok: false,
         models: modelsCache?.cacheKey === cacheKey ? modelsCache.models : [],
@@ -1703,6 +1707,9 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         fetchedAt: 0,
         error: '未找到 agy.exe 可执行文件'
       };
+    }
+    if (execFileImpl === execFile && !/^agy(?:\.exe)?$/i.test(path.basename(bin))) {
+      return { ok: false, models: [], cached: false, stale: false, fetchedAt: 0, error: 'cliPath 文件名必须为 agy 或 agy.exe' };
     }
     if (modelsInFlight && modelsInFlight.cacheKey === cacheKey) {
       return modelsInFlight.promise;
@@ -1718,7 +1725,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       env.all_proxy = config.proxyUrl;
     }
     const runPromise = new Promise((resolve) => {
-      execFileImpl(config.cliPath, ['models'], { windowsHide: true, timeout: 15000, env }, (err, stdout, stderr) => {
+      execFileImpl(bin, ['models'], { windowsHide: true, timeout: 15000, env }, (err, stdout, stderr) => {
         const parsed = parseCliModelsOutput(stdout);
         if (err || !parsed.length) {
           const errMsg = String(err?.message || stderr || 'agy.exe models 未返回可用模型').trim().slice(0, 240);
