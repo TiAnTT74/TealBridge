@@ -380,9 +380,10 @@ export function createTokenLedger({
         estimated: e.estimated, dropped: e.dropped, maxSeq: Number(e.maxSeq) >= 0 ? Number(e.maxSeq) : -1
       });
     }
+    let tmp = '';
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.${Math.random().toString(16).slice(2, 10)}.tmp`;
+      tmp = `${file}.${process.pid}.${Math.random().toString(16).slice(2, 10)}.tmp`;
       fs.writeFileSync(tmp, out.map((r) => `${JSON.stringify(r)}\n`).join(''), { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmp, file);
       journalLines = out.length;
@@ -391,6 +392,9 @@ export function createTokenLedger({
       rebuildFactIndex();
       return true;
     } catch (error) {
+      if (tmp) {
+        try { fs.unlinkSync(tmp); } catch {}
+      }
       log('token 账本：压缩失败', error?.message ?? error);
       return false;
     }
@@ -460,7 +464,14 @@ export function createTokenLedger({
   }
 
   function maybeCompact() {
-    if (journalLines <= maxLines && samples.size <= maxLines && !evictedDirty) return;
+    // journalLines 包含 baselines + samples + evicted 总行数；旧逻辑拿它直接和 maxLines（逐轮明细上限）比较，
+    // 当 samples 压到 maxLines 但还有基线/淘汰汇总时，journalLines 永久 > maxLines，导致每条记录都全量同步重写。
+    // 这里按「逐轮明细滞后窗口 + 磁盘冗余行数（被覆盖旧行）」触发，既控体积又彻底消除压缩风暴。
+    const evictSlack = maxLines >= 200 ? Math.min(1000, Math.round(maxLines * 0.05)) : 0;
+    const staleLimit = Math.max(50, Math.round(maxLines * 0.05));
+    const liveLines = baselines.size + samples.size + evicted.size;
+    const staleLines = journalLines - liveLines;
+    if (samples.size <= maxLines + evictSlack && staleLines < staleLimit && !evictedDirty) return;
     const dropped = evictOldestSamples();
     if (dropped > 0) log(`token 账本：逐轮明细超过 ${maxLines} 条，已淘汰最旧的 ${dropped} 条（累计总量不受影响）`);
     compact();
@@ -1365,7 +1376,7 @@ export function createTokenLedger({
     };
     if (applyRecord(rec, { fromDisk: false })) {
       appendLine(rec);
-      if (journalLines >= maxLines) compact();
+      maybeCompact();
       return true;
     }
     return false;

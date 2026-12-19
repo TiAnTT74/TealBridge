@@ -346,6 +346,7 @@ function decodeBodyStream(res, decompressor, byteLimit) {
         if (size > byteLimit) {
           const error = new Error(`响应体解压后超过大小限制（${byteLimit} 字节）`);
           error.code = 'ETOOLARGE';
+          res._tooLargeError = error;
           callback(error);
           return;
         }
@@ -417,9 +418,13 @@ function attemptOnce(url, address, limit, binary, budgetMs) {
       }, (res) => {
         response = res;
         res.on('error', (error) => fail(error, true));
-        res.on('aborted', () => fail(new Error('响应体读取中断'), true));
+        res.on('aborted', () => {
+          if (res._tooLargeError) fail(res._tooLargeError, false);
+          else fail(new Error('响应体读取中断'), true);
+        });
         res.on('close', () => {
-          if (!res.complete) fail(new Error('响应体读取中断'), true);
+          if (res._tooLargeError) fail(res._tooLargeError, false);
+          else if (!res.complete) fail(new Error('响应体读取中断'), true);
         });
         if (settled) { res.destroy(); return; }
         const statusCode = res.statusCode || 0;

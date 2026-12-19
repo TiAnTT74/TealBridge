@@ -1949,3 +1949,149 @@ test('bridge-control stops legacy isolation tasks when allowed and fails fast wi
     /隔离管理.*TealBridgeBot|TealBridgeBot.*隔离管理/,
   );
 });
+
+test('antigravity-cli parses dynamic models list, suppresses --effort on suffixed models, and disables auto-update', async () => {
+  const cliPath = path.join(BRIDGE_DIR, 'src', 'antigravity-cli.js');
+  if (!fs.existsSync(cliPath)) return;
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const { createAntigravityCli, parseCliModelsOutput, modelHasEffortSuffix } = await import(pathToFileURL(cliPath).href);
+
+  assert.equal(modelHasEffortSuffix('gemini-helium-low'), true);
+  assert.equal(modelHasEffortSuffix('gemini-4-neon-xhigh'), true);
+  assert.equal(modelHasEffortSuffix('gemini-pro-orchestrator'), false);
+
+  const sampleOut = [
+    'Fetching available models...',
+    'gemini-helium-high\tGemini Helium (High)',
+    'gemini-helium-xhigh\tGemini Helium (XHigh)',
+    'gemini-helium-high\tDuplicate Skip',
+    'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+  ].join('\n');
+  assert.deepEqual(parseCliModelsOutput(sampleOut), [
+    { id: 'gemini-helium-high', label: 'Gemini Helium (High)', hasEffortSuffix: true },
+    { id: 'gemini-helium-xhigh', label: 'Gemini Helium (XHigh)', hasEffortSuffix: true },
+    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', hasEffortSuffix: false },
+  ]);
+
+  const cliDir = makeTempDir('tealbridge-models-');
+  try {
+    let calls = 0;
+    let execEnv = null;
+    let spawnArgs = null;
+    let spawnEnv = null;
+    let shouldFail = false;
+    const cli = createAntigravityCli({
+      cfg: {
+        antigravityCli: {
+          enabled: true,
+          cliPath: process.execPath,
+          workspaceDir: cliDir,
+          model: 'gemini-helium-low',
+          effort: 'low',
+          proxyUrl: 'http://127.0.0.1:7890',
+          persistentEnabled: false,
+        },
+      },
+      stateDir: cliDir,
+      execFileImpl: (_bin, args, opts, cb) => {
+        calls += 1;
+        execEnv = opts?.env || null;
+        assert.deepEqual(args, ['models']);
+        if (shouldFail) { cb(new Error('network boom'), '', 'network boom'); return; }
+        cb(null, sampleOut, 'Fetching available models...\n');
+      },
+      spawnImpl: (_bin, args, opts) => {
+        spawnArgs = [...args];
+        spawnEnv = opts?.env || null;
+        const cp = new EventEmitter();
+        cp.pid = 9500;
+        cp.stdin = { write: () => {}, end: () => {} };
+        cp.stdout = new PassThrough();
+        cp.stderr = new PassThrough();
+        cp.kill = () => {};
+        queueMicrotask(() => {
+          cp.stdout.end(`${JSON.stringify({ event: 'result', result: { status: 'SUCCESS', conversation_id: 'cid-m1', response: 'ok', usage: { input_tokens: 10, output_tokens: 2 } } })}\n`);
+          cp.emit('close', 0, null);
+        });
+        return cp;
+      },
+      log: () => {},
+    });
+
+    const r1 = await cli.listModels();
+    assert.equal(r1.ok, true);
+    assert.equal(r1.cached, false);
+    assert.equal(r1.models.length, 3);
+    assert.equal(execEnv?.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+    assert.equal(execEnv?.HTTPS_PROXY, 'http://127.0.0.1:7890');
+    const r2 = await cli.listModels();
+    assert.equal(r2.cached, true);
+    assert.equal(calls, 1);
+    shouldFail = true;
+    const r3 = await cli.listModels({ force: true });
+    assert.equal(r3.ok, false);
+    assert.equal(r3.stale, true);
+    assert.equal(r3.models.length, 3);
+
+    const turnRes = await cli.runTurn({ key: 'private:90009', promptText: 'hi' });
+    assert.equal(turnRes.ok, true);
+    assert.equal(spawnEnv?.AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+    assert.equal(spawnArgs.includes('--effort'), false, '带档位后缀的模型不应重复传 --effort');
+  } finally {
+    fs.rmSync(cliDir, { recursive: true, force: true });
+  }
+});
+
+test('token-ledger maybeCompact avoids rewrite storm when baselines + samples exceed maxLines', async () => {
+  const { createTokenLedger } = await import('../src/token-ledger.js');
+  const tlDir = makeTempDir('tealbridge-ledger-compact-');
+  try {
+    const logs = [];
+    const ledger = createTokenLedger({
+      file: path.join(tlDir, 'token-usage.jsonl'),
+      maxLines: 200,
+      log: (...args) => logs.push(args.join(' ')),
+    });
+    for (let i = 0; i < 40; i += 1) {
+      ledger.ingestBaseline({
+        sessionId: `s-base-${i}`,
+        projection: { asOfSeq: 1, values: { tokenUsage: { input: 100, output: 20 } } },
+        at: 1000 + i,
+        model: 'deepseek-flash',
+      });
+    }
+    for (let i = 0; i < 210; i += 1) {
+      ledger.recordUsage({
+        sessionId: 'agy:conv-1',
+        key: 'private:1001',
+        model: 'gemini-helium-low',
+        provider: 'antigravity-cli',
+        buckets: { cacheMiss: 10, cacheHit: 0, cacheWrite: 0, output: 5 },
+        t: 2000 + i,
+        turn: i + 1,
+        step: 1,
+        seq: i + 1,
+      });
+    }
+    assert.equal(logs.filter((l) => l.includes('已淘汰最旧')).length, 0);
+    assert.equal(ledger.stats().journalLines, 250);
+
+    ledger.recordUsage({
+      sessionId: 'agy:conv-1',
+      key: 'private:1001',
+      model: 'gemini-helium-low',
+      provider: 'antigravity-cli',
+      buckets: { cacheMiss: 10, cacheHit: 0, cacheWrite: 0, output: 5 },
+      t: 2210,
+      turn: 211,
+      step: 1,
+      seq: 211,
+    });
+    assert.equal(logs.filter((l) => l.includes('已淘汰最旧')).length, 1);
+    assert.equal(ledger.stats().samples, 200);
+    assert.equal(ledger.stats().journalLines, 241);
+  } finally {
+    fs.rmSync(tlDir, { recursive: true, force: true });
+  }
+});

@@ -46,6 +46,18 @@ export function registerSystemRoutes(add, deps) {
           sendJson(result);
         } });
 
+  add({ method: 'GET', path: '/api/antigravity-cli/models', desc: '实时抓取 Antigravity CLI（agy.exe models）可用模型列表',
+        handler: async ({ req, url, sendJson }) => {
+          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (!antigravityCli || typeof antigravityCli.listModels !== 'function') {
+            sendJson({ ok: false, error: 'antigravityCli 模型列表接口未就绪' }, 500);
+            return;
+          }
+          const force = url.searchParams.get('refresh') === '1';
+          const result = await antigravityCli.listModels({ force });
+          sendJson(result);
+        } });
+
   add({ method: 'POST', path: '/api/antigravity-cli/config', desc: '热更新 Antigravity CLI 路由与模型配置',
         handler: async ({ req, sendJson, readBody }) => {
           if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }

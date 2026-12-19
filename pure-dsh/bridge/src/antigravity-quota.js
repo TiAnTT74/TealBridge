@@ -171,7 +171,7 @@ export function probeAntigravityQuota({
       ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
       : 'powershell.exe';
 
-    const env = { ...process.env, TQ_AGY_PATH: cliPath, TQ_AGY_WORKDIR: workDir };
+    const env = { ...process.env, TQ_AGY_PATH: cliPath, TQ_AGY_WORKDIR: workDir, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
     const cleanProxy = String(proxyUrl || '').trim();
     if (cleanProxy) {
       env.HTTP_PROXY = cleanProxy;

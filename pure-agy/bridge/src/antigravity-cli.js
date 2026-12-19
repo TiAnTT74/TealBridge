@@ -24,6 +24,35 @@ const DEFAULT_WORKSPACE_DIR = path.resolve(__CLI_DIR, '..', '..', 'agy-workspace
 const BUNDLED_SANDBOX_TEMPLATE_DIR = path.resolve(__CLI_DIR, '..', 'agy-workspace-template');
 const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
+export function modelHasEffortSuffix(model) {
+  return /(?:^|-)(?:low|medium|high|xhigh|max)$/i.test(String(model || '').trim());
+}
+
+/**
+ * 解析 `agy.exe models` 输出的 TSV 列表（每行 `<model_id>\t<display_label>`）。
+ * 自动过滤空行与 Fetching 提示语，去重并保留 CLI 原始顺序。
+ */
+export function parseCliModelsOutput(stdout) {
+  const seen = new Set();
+  const models = [];
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^fetching\b/i.test(line)) continue;
+    const tabIdx = line.indexOf('\t');
+    const id = (tabIdx >= 0 ? line.slice(0, tabIdx) : line.split(/\s+/)[0]).trim();
+    const label = (tabIdx >= 0 ? line.slice(tabIdx + 1) : line.slice(id.length)).trim();
+    if (!id || !/^[a-z0-9][a-z0-9._-]*$/i.test(id)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    models.push({
+      id,
+      label: label || id,
+      hasEffortSuffix: modelHasEffortSuffix(id)
+    });
+  }
+  return models;
+}
+
 /**
  * 判断 CLI 报错是否属于跨境代理/网络的偶发瞬断（适合等待 ~1.2s 后快重试 1 次）。
  * 明确排除模型参数错误、额度耗尽/429、账号未登录与地区不可用，防止无效重试。
@@ -345,7 +374,7 @@ function writeJsonAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 
-export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsage = null, onRecoveryNotify = null, spawnImpl = spawn, probeChannelsImpl = probeGoogleChannelsViaProxy, nowFn = Date.now, log = () => {} }) {
+export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsage = null, onRecoveryNotify = null, spawnImpl = spawn, execFileImpl = execFile, probeChannelsImpl = probeGoogleChannelsViaProxy, nowFn = Date.now, log = () => {} }) {
   let config = normalizeAntigravityCliConfig(cfg?.antigravityCli);
   let rotateHook = typeof onRotate === 'function' ? onRotate : null;
   let usageHook = typeof onTurnUsage === 'function' ? onTurnUsage : null;
@@ -491,7 +520,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         if (sync) {
           execFileSync('taskkill', ['/PID', String(num), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 4000 });
         } else {
-          const killer = spawn('taskkill', ['/PID', String(num), '/T', '/F'], { windowsHide: true, stdio: 'ignore', detached: true });
+          // 不要 detached: true —— Windows 下 DETACHED_PROCESS 会使 windowsHide(CREATE_NO_WINDOW) 失效并闪黑框
+          const killer = spawn('taskkill', ['/PID', String(num), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
           killer.on('error', () => {});
           killer.unref?.();
         }
@@ -952,9 +982,12 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     const args = [
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
-      '--model', chosenModel,
-      '--effort', config.effort
+      '--model', chosenModel
     ];
+    // 带 -low/-medium/-high 等档位后缀的模型（如 gemini-helium-low）再传 --effort 会触发 CLI 报错并进入 120s 冷却
+    if (config.effort && !modelHasEffortSuffix(chosenModel)) {
+      args.push('--effort', config.effort);
+    }
     if (allowHostControl) {
       // 主人私聊控电脑专属轨道：独立主人工作区 + 仅对 private:<ownerQQ> 放开本机命令与文件操作权限
       args.push('--dangerously-skip-permissions', '--settings', sFile);
@@ -964,6 +997,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     }
     if (existingCid) args.push('--conversation', existingCid);
     const env = { ...process.env };
+    // 禁用 agy.exe 冷启自动检查更新（--bg-updater 会派生 agy.exe --version 触发 Windows Terminal 闪黑框；实测仅 'true' 生效）
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
     if (config.proxyUrl) {
       env.HTTP_PROXY = config.proxyUrl;
       env.HTTPS_PROXY = config.proxyUrl;
@@ -1087,7 +1122,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     if (ch) {
       try { ch.stdin?.end(); } catch {}
       if (forceKill) {
-        if (!killPidTree(ch.pid, reason === 'bridge_exit')) {
+        if (!killPidTree(ch.pid, reason === 'bridge_exit' || reason === 'process_exit')) {
           try { ch.kill(); } catch {}
         }
       } else {
@@ -2101,6 +2136,67 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     return String(res.response || '');
   }
 
+  let modelsCache = null;
+  let modelsInFlight = null;
+
+  async function listModels({ force = false, cacheTtlMs = 5 * 60 * 1000 } = {}) {
+    const now = nowFn();
+    const cacheKey = `${config.cliPath || ''}|${config.proxyUrl || ''}`;
+    if (!force && modelsCache && modelsCache.ok && modelsCache.cacheKey === cacheKey && (now - modelsCache.fetchedAt) < cacheTtlMs) {
+      return { ok: true, models: modelsCache.models, cached: true, fetchedAt: modelsCache.fetchedAt };
+    }
+    if (!config.cliPath || !fs.existsSync(config.cliPath)) {
+      return {
+        ok: false,
+        models: modelsCache?.cacheKey === cacheKey ? modelsCache.models : [],
+        cached: false,
+        stale: false,
+        fetchedAt: 0,
+        error: '未找到 agy.exe 可执行文件'
+      };
+    }
+    if (modelsInFlight && modelsInFlight.cacheKey === cacheKey) {
+      return modelsInFlight.promise;
+    }
+    const env = { ...process.env };
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
+    if (config.proxyUrl) {
+      env.HTTP_PROXY = config.proxyUrl;
+      env.HTTPS_PROXY = config.proxyUrl;
+      env.ALL_PROXY = config.proxyUrl;
+      env.http_proxy = config.proxyUrl;
+      env.https_proxy = config.proxyUrl;
+      env.all_proxy = config.proxyUrl;
+    }
+    const runPromise = new Promise((resolve) => {
+      execFileImpl(config.cliPath, ['models'], { windowsHide: true, timeout: 15000, env }, (err, stdout, stderr) => {
+        const parsed = parseCliModelsOutput(stdout);
+        if (err || !parsed.length) {
+          const errMsg = String(err?.message || stderr || 'agy.exe models 未返回可用模型').trim().slice(0, 240);
+          const fallbackModels = modelsCache?.cacheKey === cacheKey ? modelsCache.models : [];
+          resolve({
+            ok: false,
+            models: fallbackModels,
+            cached: false,
+            stale: fallbackModels.length > 0,
+            fetchedAt: modelsCache?.cacheKey === cacheKey ? modelsCache.fetchedAt : 0,
+            error: errMsg
+          });
+          return;
+        }
+        const fetchedAt = nowFn();
+        modelsCache = { ok: true, models: parsed, fetchedAt, cacheKey };
+        resolve({ ok: true, models: parsed, cached: false, fetchedAt });
+      });
+    });
+    modelsInFlight = { cacheKey, promise: runPromise };
+    try {
+      return await runPromise;
+    } finally {
+      if (modelsInFlight?.promise === runPromise) modelsInFlight = null;
+    }
+  }
+
   let quotaCache = null;
   let quotaInFlight = null;
 
@@ -2212,6 +2308,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     promptWorker,
     getSummary,
     readUsageDeltaRows,
+    listModels,
     probeQuota,
     probeProxy: (url = '') => scanAndProbeProxy(url),
     formatQuotaReport: formatQuotaReportText,
