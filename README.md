@@ -255,7 +255,14 @@ npm run update
 </details>
 
 <details>
-<summary><strong>3. 桌面客户端控制面板</strong>（主进程管理、服务看护与模块模型概览）</summary>
+<summary><strong>3. 深海心智与灵魂</strong>（DLO 三层情绪动力学、Borbély 昼夜节律、潜水留痕与群友认知网络）</summary>
+
+![深海心智与灵魂](docs/images/mind-overview.png)
+
+</details>
+
+<details>
+<summary><strong>4. 桌面客户端控制面板</strong>（V2.0.0 主进程管理、账户隔离、DPAPI 状态与模块模型概览）</summary>
 
 ![桌面客户端控制面板](docs/images/client-services.png)
 
