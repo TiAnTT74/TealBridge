@@ -85,7 +85,12 @@ export function registerSocialV2CoreRoutes(add, deps) {
   add({ method: 'GET', path: '/api/socialV2/config', desc: '',
         handler: async ({ req, res, url, sendJson, readBody }) => {
           {
-            sendJson({ ok: true, config: cfg.socialV2 ?? {} });
+            const base = (cfg.socialV2 && typeof cfg.socialV2 === 'object' && !Array.isArray(cfg.socialV2)) ? cfg.socialV2 : {};
+            // 顶层 wakeProbabilitySchedule 需一并带回控制台，防止打开页面读空后下次保存把规则清空。
+            const wakeProbabilitySchedule = (cfg.wakeProbabilitySchedule && typeof cfg.wakeProbabilitySchedule === 'object' && !Array.isArray(cfg.wakeProbabilitySchedule))
+              ? cfg.wakeProbabilitySchedule
+              : null;
+            sendJson({ ok: true, config: { ...base, wakeProbabilitySchedule } });
             return;
           }
         } });
@@ -474,7 +479,12 @@ export function registerSocialV2CoreRoutes(add, deps) {
                 userId: live.selfUserId || null,
                 line: selfIdentityTextV2().trim() || null
               },
-              role: { name: roleState.role ?? null, hint: live.currentMode === 'reserved2' ? currentRoleHintV2() : currentRoleHint() },
+              role: {
+                name: roleState.role ?? null,
+                hint: live.currentMode === 'reserved2'
+                  ? currentRoleHintV2('', { isGroup: String(key).startsWith('group:'), chatKey: key })
+                  : currentRoleHint({ isGroup: String(key).startsWith('group:'), chatKey: key }),
+              },
               recommended: cfg.socialV2?.provideRecommendations === false ? null : {
                 // 推荐概率/hint 按当前时段动态化：AI 设置唤醒配置时天然对齐分时段策略。
                 wake: (() => {
@@ -1193,16 +1203,23 @@ export function registerSocialV2CoreRoutes(add, deps) {
                 recordSentMessagesV2(key, error.sent);
                 log(`[reserved2] 工具统一发送部分成功 ${error.sent.length}/${messages.length} 条，已记录已发消息`);
               }
-              // 失败/未发出的消息回滚预占的发送额度，避免假 429。
+              // 失败/未发出的消息回滚预占的发送额度，避免假 429；
+              // 若回执状态为 unknown（可能已发出），保留 1 条占位并明示模型严禁换词重发防双发。
+              const isUnknown = error?.delivery === 'unknown';
               const sentCount = Array.isArray(error?.sent) ? error.sent.length : 0;
-              const failedCount = Math.max(0, totalItems - sentCount);
+              const failedCount = Math.max(0, totalItems - sentCount - (isUnknown ? 1 : 0));
               for (let i = 0; i < failedCount; i++) {
                 const idx = st.sendTimes.indexOf(now);
                 if (idx >= 0) st.sendTimes.splice(idx, 1);
               }
               if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
               saveSocialV2State();
-              sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+              sendJson({
+                ok: false,
+                delivery: error?.delivery || 'not-sent',
+                error: error?.message ?? String(error),
+                ...(isUnknown ? { hint: '发送回执未知（消息可能已经发出），已锁定 120 秒防重复发送，严禁换词或自动重发。' } : {}),
+              }, 500);
             }
             return;
           }

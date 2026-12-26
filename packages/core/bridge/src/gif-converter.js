@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,8 +13,8 @@ export function findPythonPath(configuredPath) {
   if (cachedPythonPath) return cachedPythonPath;
   const candidates = [
     configuredPath,
+    process.env.PYTHON_PATH,
     path.resolve(process.execPath, '../../../python/python.exe'),
-    '.\\DSH NEXT\\resources\\runtime\\x64\\primary-runtime\\dependencies\\python\\python.exe',
     'python.exe',
     'python3.exe',
     'python'
@@ -60,4 +60,36 @@ export function convertGifToJpeg(gifBuffer, options = {}) {
     // 转换出错返回 null，由调用方回退原图
   }
   return null;
+}
+
+/**
+ * 异步版本：在子进程中将 GIF 提取首帧转为 JPEG，避免阻塞 Node.js 主事件循环。
+ * 供 async 路径（如 toModelMedia）优先调用。
+ */
+export function convertGifToJpegAsync(gifBuffer, options = {}) {
+  if (!gifBuffer || gifBuffer.length < 12) return Promise.resolve(null);
+  const isGif = gifBuffer.toString('ascii', 0, 6) === 'GIF87a' || gifBuffer.toString('ascii', 0, 6) === 'GIF89a';
+  if (!isGif) return Promise.resolve(null);
+
+  const pythonExe = findPythonPath(options.pythonPath);
+  return new Promise((resolve) => {
+    const child = execFile(pythonExe, [SCRIPT_PATH], {
+      encoding: 'buffer',
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: 10000,
+      windowsHide: true
+    }, (err, stdout) => {
+      if (!err && stdout && stdout.length > 4 && stdout[0] === 0xff && stdout[1] === 0xd8) {
+        resolve({ buffer: stdout, mimeType: 'image/jpeg' });
+        return;
+      }
+      resolve(null);
+    });
+    try {
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(gifBuffer);
+    } catch {
+      resolve(null);
+    }
+  });
 }

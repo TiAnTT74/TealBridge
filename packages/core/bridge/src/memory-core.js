@@ -893,8 +893,16 @@ export function listArchivedConversations(sessionsDir) {
  * 从 Antigravity CLI (agy.exe) 落盘的 transcript.jsonl 提取真实对话，供轮换提炼长期记忆使用。
  */
 export function extractConversationFromAgyTranscript(file) {
-  if (!file || !fs.existsSync(file)) return [];
-  const raw = fs.readFileSync(file, 'utf8');
+  if (!file) return [];
+  // agy.exe 会把精简版 transcript.jsonl 的 USER_INPUT.content 截断到约 2300 字符，
+  // 导致【本次消息快照】里的 user 消息全部丢失；优先升级读取同目录的 transcript_full.jsonl。
+  let targetFile = file;
+  if (path.basename(file) === 'transcript.jsonl') {
+    const fullCandidate = path.join(path.dirname(file), 'transcript_full.jsonl');
+    if (fs.existsSync(fullCandidate)) targetFile = fullCandidate;
+  }
+  if (!fs.existsSync(targetFile)) return [];
+  const raw = fs.readFileSync(targetFile, 'utf8');
   const events = [];
   for (const line of raw.split(/\r?\n/)) {
     if (!line.trim()) continue;

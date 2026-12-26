@@ -20,6 +20,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 static class Launcher
 {
@@ -39,6 +40,7 @@ static class Launcher
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int awareness);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("WebView2Loader.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
     static extern int CreateCoreWebView2EnvironmentWithOptions(
@@ -141,7 +143,7 @@ static class Launcher
         [PreserveSig] int Reload();
         [PreserveSig] int PostWebMessageAsJson([MarshalAs(UnmanagedType.LPWStr)] string webMessageAsJson);
         [PreserveSig] int PostWebMessageAsString([MarshalAs(UnmanagedType.LPWStr)] string webMessageAsString);
-        [PreserveSig] int add_WebMessageReceived(IntPtr eventHandler, out long token);
+        [PreserveSig] int add_WebMessageReceived(ICoreWebView2WebMessageReceivedEventHandler eventHandler, out long token);
         [PreserveSig] int remove_WebMessageReceived(long token);
         [PreserveSig] int CallDevToolsProtocolMethod([MarshalAs(UnmanagedType.LPWStr)] string methodName, [MarshalAs(UnmanagedType.LPWStr)] string parametersAsJson, IntPtr handler);
         [PreserveSig] int get_BrowserProcessId(out uint value);
@@ -185,6 +187,20 @@ static class Launcher
         [PreserveSig] int put_NewWindow(ICoreWebView2 newWindow);
         [PreserveSig] int get_NewWindow(out ICoreWebView2 newWindow);
         [PreserveSig] int put_Handled(int handled);
+    }
+
+    [ComImport, Guid("57213f19-00e6-49fa-8e07-898ea01ecbd2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface ICoreWebView2WebMessageReceivedEventHandler
+    {
+        [PreserveSig] int Invoke(ICoreWebView2 sender, ICoreWebView2WebMessageReceivedEventArgs args);
+    }
+
+    [ComImport, Guid("0f99a40c-e962-4207-9e92-e3d542eff849"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface ICoreWebView2WebMessageReceivedEventArgs
+    {
+        [PreserveSig] int get_Source(out IntPtr source);
+        [PreserveSig] int get_WebMessageAsJson(out IntPtr webMessageAsJson);
+        [PreserveSig] int TryGetWebMessageAsString(out IntPtr webMessageAsString);
     }
 
     sealed class EnvCompletedHandler : ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
@@ -236,23 +252,58 @@ static class Launcher
         }
     }
 
+    sealed class WebMessageHandler : ICoreWebView2WebMessageReceivedEventHandler
+    {
+        readonly ClientForm _form;
+        public WebMessageHandler(ClientForm form) { _form = form; }
+        public int Invoke(ICoreWebView2 sender, ICoreWebView2WebMessageReceivedEventArgs args)
+        {
+            IntPtr msgPtr = IntPtr.Zero;
+            try
+            {
+                if (args.TryGetWebMessageAsString(out msgPtr) == 0 && msgPtr != IntPtr.Zero)
+                {
+                    string msg = Marshal.PtrToStringUni(msgPtr) ?? "";
+                    if (msg == "theme:dark") _form.ApplyThemeChrome(true, true);
+                    else if (msg == "theme:light") _form.ApplyThemeChrome(false, true);
+                }
+            }
+            catch { }
+            finally
+            {
+                if (msgPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(msgPtr);
+            }
+            return 0;
+        }
+    }
+
     sealed class ClientForm : Form
     {
         const int WM_SETICON = 0x0080;
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19;
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        const int DWMWA_BORDER_COLOR = 34;
+        const int DWMWA_CAPTION_COLOR = 35;
+        const int DWMWA_TEXT_COLOR = 36;
+
         readonly string _url;
         readonly string _profileDir;
         readonly string _boundsFile;
+        readonly string _themeFile;
         ICoreWebView2Environment _env;
         ICoreWebView2Controller _controller;
         ICoreWebView2 _webview;
         EnvCompletedHandler _envHandler;
         CtrlCompletedHandler _ctrlHandler;
         NewWindowHandler _newWinHandler;
+        WebMessageHandler _webMsgHandler;
         long _newWinToken;
+        long _webMsgToken;
         Icon _bigIcon;
         Icon _smallIcon;
         bool _wasMaximized;
         bool _inDpiChange;
+        bool _isDark;
 
         public bool WebViewFailed { get; private set; }
 
@@ -261,12 +312,79 @@ static class Launcher
             _url = url;
             _profileDir = Path.Combine(here, "webview2-profile");
             _boundsFile = Path.Combine(here, "logs", "window-bounds.txt");
+            _themeFile = Path.Combine(here, "logs", "window-theme.txt");
+            _isDark = ReadInitialDarkTheme(_themeFile);
             Text = PAGE_TITLE;
             StartPosition = FormStartPosition.CenterScreen;
             InitWindowBounds();
-            BackColor = Color.FromArgb(245, 247, 250);
+            BackColor = _isDark ? Color.FromArgb(20, 21, 24) : Color.FromArgb(246, 244, 239);
 
             ApplyCrispIcons(here);
+        }
+
+        static bool ReadInitialDarkTheme(string themeFile)
+        {
+            try
+            {
+                if (File.Exists(themeFile))
+                {
+                    string saved = File.ReadAllText(themeFile).Trim().ToLowerInvariant();
+                    if (saved == "dark") return true;
+                    if (saved == "light") return false;
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                {
+                    if (key != null)
+                    {
+                        object v = key.GetValue("AppsUseLightTheme");
+                        if (v is int && (int)v == 0) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        void ApplyDwmTheme(bool dark)
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                int useDark = dark ? 1 : 0;
+                if (DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useDark, Marshal.SizeOf(typeof(int))) != 0)
+                {
+                    DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ref useDark, Marshal.SizeOf(typeof(int)));
+                }
+                int captionColor = dark ? 0x00181514 : 0x00EFF4F6;
+                int textColor = dark ? 0x00ECE7E6 : 0x001D1E1F;
+                int borderColor = dark ? 0x00302A28 : 0x00D8DFE2;
+                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, Marshal.SizeOf(typeof(int)));
+                DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref textColor, Marshal.SizeOf(typeof(int)));
+                DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref borderColor, Marshal.SizeOf(typeof(int)));
+            }
+            catch { }
+        }
+
+        public void ApplyThemeChrome(bool dark, bool persist)
+        {
+            if (IsDisposed) return;
+            _isDark = dark;
+            BackColor = dark ? Color.FromArgb(20, 21, 24) : Color.FromArgb(246, 244, 239);
+            ApplyDwmTheme(dark);
+            if (persist)
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(_themeFile);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(_themeFile, dark ? "dark" : "light");
+                }
+                catch { }
+            }
         }
 
         void InitWindowBounds()
@@ -366,6 +484,7 @@ static class Launcher
                 if (_smallIcon != null) SendMessage(Handle, WM_SETICON, IntPtr.Zero, _smallIcon.Handle);
             }
             catch { }
+            ApplyDwmTheme(_isDark);
         }
 
         protected override void OnShown(EventArgs e)
@@ -439,10 +558,13 @@ static class Launcher
                     if (_webview.get_Settings(out settings) == 0 && settings != null)
                     {
                         settings.put_IsStatusBarEnabled(0);
+                        settings.put_IsWebMessageEnabled(1);
                         Marshal.ReleaseComObject(settings);
                     }
                     _newWinHandler = new NewWindowHandler();
                     _webview.add_NewWindowRequested(_newWinHandler, out _newWinToken);
+                    _webMsgHandler = new WebMessageHandler(this);
+                    _webview.add_WebMessageReceived(_webMsgHandler, out _webMsgToken);
                     int navHr = _webview.Navigate(_url);
                     Log("WebView2 navigated url=" + _url + " hr=0x" + navHr.ToString("X8"));
                 }
@@ -550,6 +672,11 @@ static class Launcher
                     {
                         try { _webview.remove_NewWindowRequested(_newWinToken); } catch { }
                         _newWinToken = 0;
+                    }
+                    if (_webMsgToken != 0)
+                    {
+                        try { _webview.remove_WebMessageReceived(_webMsgToken); } catch { }
+                        _webMsgToken = 0;
                     }
                     Marshal.ReleaseComObject(_webview);
                     _webview = null;

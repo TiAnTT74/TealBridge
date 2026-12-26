@@ -54,13 +54,82 @@ export function parseCliModelsOutput(stdout) {
 }
 
 /**
+ * 解析配额报错中的重置倒计时（支持 `Resets in 20m23s` / `Refreshes in 1h, 30m` / `2h and 30m` / `1.5 hours` / `0s` / `try again in 45s`，排除 `5ms` 误匹配）。
+ * 解析成功时追加 5 秒缓冲并限制在 [5s, 6h] 之间（其中 0s 返回 5s，不退回 10 分钟）；未匹配到时返回 fallbackMs。
+ */
+export function parseQuotaResetDelayMs(errText, fallbackMs = 10 * 60 * 1000) {
+  const s = String(errText || '');
+  const phrase = s.match(/(?:resets?\s+in|refreshes?\s+in|try\s+again\s+in|retry\s+after)\s*((?:[^.;\n]|\.(?=\d)){1,64})/i);
+  if (phrase && phrase[1]) {
+    const tail = phrase[1].trim();
+    const tokenRe = /(?:^|[\s,]*(?:and\s+)?)(\d+(?:\.\d+)?)\s*(days?|d(?![a-z])|hours?|hrs?|h(?![a-z])|minutes?|mins?|m(?![a-z])|seconds?|secs?|s(?![a-z]))/gi;
+    let totalSec = 0;
+    let matchedAny = false;
+    let cursor = 0;
+    let m;
+    while ((m = tokenRe.exec(tail)) !== null) {
+      // 只接受从开头连续衔接的时长词（允许空白、逗号、and），防止吞入后面无关数字
+      if (m.index !== cursor) break;
+      cursor = tokenRe.lastIndex;
+      const val = Number(m[1]);
+      const unit = m[2].toLowerCase();
+      if (!Number.isFinite(val) || val < 0) continue;
+      matchedAny = true;
+      if (unit.startsWith('d')) totalSec += val * 86400;
+      else if (unit.startsWith('h')) totalSec += val * 3600;
+      else if (unit.startsWith('m')) totalSec += val * 60;
+      else totalSec += val;
+    }
+    if (matchedAny && Number.isFinite(totalSec)) {
+      if (totalSec === 0) return 5000;
+      return Math.min(6 * 3600 * 1000, Math.max(15000, Math.round((totalSec + 5) * 1000)));
+    }
+  }
+  return Math.max(5000, Number(fallbackMs) || 10 * 60 * 1000);
+}
+
+// 1) 硬瞬时限流证据（每分钟/每秒/RPM/TPM/当前并发容量满）：最高优先级否决，绝不切备用
+const HARD_TRANSIENT_RATE_LIMIT_RE = /requests?\s+per\s+(?:minute|second|min|sec)|\b(?:rpm|tpm|qps|qpm)\b|per[\s_-]?(?:minute|second)\s+(?:quota|limit)|quota\s+metric[\s\S]{0,100}per\s+(?:minute|second|min|sec)|(?:currently\s+)?at\s+capacity|capacity\s+exceeded/i;
+
+// 2) 明确长周期/个人额度耗尽证据：允许穿透 HTTP 429 / Too Many Requests / Rate limit 泛化外壳触发顶班
+const EXPLICIT_LONG_WINDOW_QUOTA_RE = /(?:requests?\s+per\s+(?:day|week|month)|quota\s+metric[\s\S]{0,100}per\s+(?:day|week|month)|(?:daily|weekly|monthly|5h|individual)\s+(?:usage\s+)?(?:quota|limit)|(?:reached|hit|exceeded)\s+(?:(?:your|the|its|my)\s+)?(?:daily|weekly|monthly|5h|individual)\s+(?:(?:usage|quota)\s+)?(?:quota|limit)|quota\s+limit\s+for\s+today|exhausted\s+your\s+capacity(?:\s+on\s+this\s+model)?|quota\s+will\s+reset\s+(?:in|after)\s+\d+\s*[hd]|额度(?:已)?(?:耗尽|用完|不足))/i;
+
+// 3) 泛化限流外壳（无明确长周期额度证据时否决，避免把普通 429/限流当成额度耗尽）
+const GENERIC_RATE_LIMIT_SHELL_RE = /rate[\s_-]?limit|too\s+many\s+requests|throttl/i;
+
+/**
+ * 精准判断报错是否属于“主聊天模型个人/周期额度真正耗尽”：
+ * 1) 硬瞬时限流（RPM/TPM/每分钟每秒/at capacity）最高优先级返回 false；
+ * 2) 明确长周期/个人额度耗尽（per day/daily/weekly/monthly/individual/5h）穿透 429/Too Many Requests/Rate limit 外壳返回 true；
+ * 3) 其余泛化 rate limit / too many requests / throttle 返回 false；
+ * 4) 常规配额/用量耗尽文案返回 true。
+ */
+export function isChatQuotaExhausted(errText) {
+  const low = String(errText || '').trim().toLowerCase();
+  if (!low) return false;
+  if (HARD_TRANSIENT_RATE_LIMIT_RE.test(low)) {
+    return false;
+  }
+  if (EXPLICIT_LONG_WINDOW_QUOTA_RE.test(low)) {
+    return true;
+  }
+  if (GENERIC_RATE_LIMIT_SHELL_RE.test(low)) {
+    return false;
+  }
+  return /(?:model|chat|account)\s+quota/i.test(low)
+    || /quota\s+(?:exceeded|reached|exhausted|depleted|used|will\s+reset\s+(?:in|after)|has\s+been\s+(?:exceeded|reached|exhausted|depleted))|exceeded\s+(?:(?:your|the|its|my)\s+)?(?:(?:current|daily|weekly|monthly|account|model|individual|usage)\s+)*quota|out\s+of\s+quota/i.test(low)
+    || /(?:reached|hit|exceeded)\s+(?:(?:your|the|its|my)\s+)?(?:(?:current|daily|weekly|monthly|account|model|individual)\s+)*(?:(?:usage|quota)\s+)?limit(?:\s+(?:for\s+(?:this\s+model|today)|today))?|usage\s+limit\s+(?:reached|exceeded|has\s+been\s+(?:reached|exceeded))/i.test(low)
+    || /resource[\s_-]?exhausted[\s\S]{0,120}(?:individual|model|quota)/i.test(low);
+}
+
+/**
  * 判断 CLI 报错是否属于跨境代理/网络的偶发瞬断（适合等待 ~1.2s 后快重试 1 次）。
  * 明确排除模型参数错误、额度耗尽/429、账号未登录与地区不可用，防止无效重试。
  */
 export function isTransientNetworkCliError(errText) {
   const low = String(errText || '').trim().toLowerCase();
   if (!low) return false;
-  if (/invalid model selection|--effort is not supported|429|resource_exhausted|quota|too many requests|401|403|unauthorized|unauthenticated|not logged in|\bauthentication\b|log back in|not eligible|verify your account|location is not supported/i.test(low)) {
+  if (/invalid model selection|--effort is not supported|\bhttp\s*429\b|\b429\s+too\s+many|resource_exhausted|quota|too many requests|401|403|unauthorized|unauthenticated|not logged in|\bauthentication\b|log back in|not eligible|verify your account|location is not supported/i.test(low)) {
     return false;
   }
   return /\beof\b|eligibility check failed.*(?:eof|timeout|timed out|reset|connection|broken pipe)|there was a network issue|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|unexpected eof|connection reset|假成功空返/i.test(low);
@@ -74,10 +143,10 @@ export function isTransientNetworkCliError(errText) {
 export function classifyCliError(errText) {
   const raw = String(errText || '').trim();
   const low = raw.toLowerCase();
-  if (/429|resource_exhausted|quota|rate[\s_-]?limit|too many requests|capacity|exhausted/i.test(low)) {
+  if (isChatQuotaExhausted(low) || /(?:\bhttp\s*429\b|\bstatus[:=\s]+429\b|\berror\s*429\b|\b429\b(?!\s*tokens?\b)|resource[\s_-]?exhausted|\bquota\b|rate[\s_-]?limit|too many requests)/i.test(low)) {
     return { code: 'quota', title: '⚠️ 额度不足或触发限流（429 / Quota）' };
   }
-  if (/unauthenticated|unauthorized|401|403|login|oauth|token|credential|not logged in|\bauthentication\b|auth[\s_-]?(?:failed|expired|required|error)|log back in|not eligible|verify your account/i.test(low)) {
+  if (/unauthenticated|unauthorized|401|403|login|oauth|\btoken\b|credential|not logged in|\bauthentication\b|auth[\s_-]?(?:failed|expired|required|error)|log back in|not eligible|verify your account/i.test(low)) {
     return { code: 'auth', title: '🔑 账号未登录、凭据失效或需验证资格' };
   }
   if (/location is not supported|failed_precondition|econnrefused|econnreset|etimedout|epipe|socket hang up|tls handshake timeout|eligibility check failed.*\beof\b|\beof\b|proxy|dial tcp|i\/o timeout|network|enotfound/i.test(low)) {
@@ -315,6 +384,7 @@ export function nextPersistentScheduleBoundaryMs(config = {}, now = Date.now()) 
 export function normalizeAntigravityCliConfig(raw = {}) {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const effortRaw = String(r.effort ?? 'low').trim().toLowerCase();
+  const fallbackEffortRaw = String(r.fallbackEffort ?? 'low').trim().toLowerCase();
   const cliPathRaw = String(r.cliPath || '').trim();
   const rawWs = String(r.workspaceDir || '').trim();
   const resolvedWs = rawWs
@@ -327,6 +397,9 @@ export function normalizeAntigravityCliConfig(raw = {}) {
     workspaceDir: resolvedWs,
     model: String(r.model || 'gemini-4-hydrogen-low').trim(),
     effort: VALID_EFFORTS.has(effortRaw) ? effortRaw : 'low',
+    fallbackModelEnabled: r.fallbackModelEnabled === true,
+    fallbackModel: String(r.fallbackModel || 'claude-sonnet-5-5-low').trim(),
+    fallbackEffort: VALID_EFFORTS.has(fallbackEffortRaw) ? fallbackEffortRaw : 'low',
     roleCard: String(r.roleCard || '哈基米-默认模板').trim(),
     proxyUrl: String(r.proxyUrl ?? '').trim(),
     privateEnabled: r.privateEnabled !== false,
@@ -352,7 +425,20 @@ export function normalizeAntigravityCliConfig(raw = {}) {
     hardRotateInputTokens: clampInt(r.hardRotateInputTokens, 120000, 10000, 240000),
     hardRotateImages: clampInt(r.hardRotateImages, 0, 0, 100),
     resetBroadcastEnabled: r.resetBroadcastEnabled !== false,
-    resetBroadcastGroupId: String(r.resetBroadcastGroupId || '').trim(),
+    resetBroadcastIncludeAnnounced: r.resetBroadcastIncludeAnnounced !== false,
+    resetBroadcastPrivateEnabled: r.resetBroadcastPrivateEnabled !== false,
+    resetBroadcastSources: Array.isArray(r.resetBroadcastSources)
+      ? ['antigravity', 'codex', 'claude', 'minimax', 'grok'].filter((k) =>
+          r.resetBroadcastSources.some((v) => String(v || '').trim().toLowerCase() === k)
+        )
+      : ['antigravity', 'codex'],
+    resetBroadcastGroupId: [...new Set(
+      String(r.resetBroadcastGroupId || '')
+        .split(/[,，;；\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^\d{5,12}$/.test(s))
+    )].join(','),
+    resetBroadcastOwnerQQ: String(r.resetBroadcastOwnerQQ || '').trim(),
     resetBroadcastIntervalMinutes: clampInt(r.resetBroadcastIntervalMinutes, 20, 5, 180)
   };
 }
@@ -563,6 +649,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       lastError: String(persisted?.runtime?.lastError || ''),
       lastErrorAt: Number(persisted?.runtime?.lastErrorAt || 0),
       cooldownUntil: Number(persisted?.runtime?.cooldownUntil || 0),
+      primaryCooldownUntil: Number(persisted?.runtime?.primaryCooldownUntil || 0),
+      primaryCooldownReason: String(persisted?.runtime?.primaryCooldownReason || ''),
       workerCooldownUntil: Number(persisted?.runtime?.workerCooldownUntil || 0),
       pendingRecoveryNotify: (persisted?.runtime?.pendingRecoveryNotify && typeof persisted.runtime.pendingRecoveryNotify === 'object')
         ? persisted.runtime.pendingRecoveryNotify
@@ -773,8 +861,43 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   }
   if (backfilledCtx) saveState();
 
+  function hasUsableInternalFallback() {
+    return Boolean(
+      !config.lazyModeEnabled
+      && config.fallbackModelEnabled
+      && config.fallbackModel
+      && config.fallbackModel.toLowerCase() !== String(config.model || '').toLowerCase()
+    );
+  }
+
+  function resolveActiveModel(now = nowFn()) {
+    const primaryLeftMs = Math.max(0, Number(state.runtime.primaryCooldownUntil || 0) - now);
+    if (hasUsableInternalFallback() && primaryLeftMs > 0) {
+      return {
+        model: config.fallbackModel,
+        effort: config.fallbackEffort,
+        usingFallback: true,
+        primaryCooldownLeftSec: Math.ceil(primaryLeftMs / 1000)
+      };
+    }
+    return {
+      model: config.model,
+      effort: config.effort,
+      usingFallback: false,
+      primaryCooldownLeftSec: 0
+    };
+  }
+
   function updateConfig(nextRaw) {
+    const prevModel = config.model;
+    const prevFb = config.fallbackModel;
+    const prevFbOn = config.fallbackModelEnabled;
     config = normalizeAntigravityCliConfig(nextRaw);
+    if (config.model !== prevModel || config.fallbackModel !== prevFb || config.fallbackModelEnabled !== prevFbOn) {
+      state.runtime.primaryCooldownUntil = 0;
+      state.runtime.primaryCooldownReason = '';
+      saveState();
+    }
     syncWorkspaceMcp(resolveSandboxWorkspaceDir());
     recycleAllDaemons('config_updated');
   }
@@ -797,7 +920,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       if (!config.cliPath || !fs.existsSync(config.cliPath)) return false;
       if (!wsDir || !fs.existsSync(wsDir)) return false;
     }
-    if (Date.now() < Number(state.runtime.cooldownUntil || 0) && config.fallbackToDsh) {
+    if (nowFn() < Number(state.runtime.cooldownUntil || 0) && config.fallbackToDsh) {
       return false;
     }
     return true;
@@ -923,22 +1046,50 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   let lastAlertCategory = '';
   const ALERT_DEDUP_MS = 3 * 60 * 1000;
 
-  function maybeBuildOwnerAlert(key, errText, { fallbackToDsh = true, alreadyActed = false } = {}) {
-    const now = Date.now();
+  function maybeBuildOwnerAlert(key, errText, {
+    fallbackToDsh = true,
+    alreadyActed = false,
+    repliedInTurn = false,
+    switchedToInternalFallback = false,
+    internalFallbackModel = '',
+    primaryCooldownSec = 0,
+    enteredCooldown,
+  } = {}) {
+    const now = nowFn();
     const { code, title } = classifyCliError(errText);
-    if (lastAlertAt > 0 && now - lastAlertAt < ALERT_DEDUP_MS && lastAlertCategory === code) {
+    const dedupTag = switchedToInternalFallback ? `${code}:agy_fb` : code;
+    if (lastAlertAt > 0 && now - lastAlertAt < ALERT_DEDUP_MS && lastAlertCategory === dedupTag) {
       return '';
     }
     lastAlertAt = now;
-    lastAlertCategory = code;
+    lastAlertCategory = dedupTag;
     const acc = readCliAuthAccount();
     const accountLabel = acc.loggedIn ? (acc.email || '已登录（邮箱未知）') : '未检测到登录账号';
     const cleanErr = String(errText || '未知错误').replace(/\s+/g, ' ').trim().slice(0, 180);
-    const actionHint = alreadyActed
-      ? '本轮已实际回复，未重复触发 DSH；后续建议检查或切换账号。'
-      : (fallbackToDsh
-        ? `已自动回落 DSH（${cfg?.dsh?.provider || 'dsh'}/${cfg?.dsh?.model || ''}）继续回复，CLI 冷却 ${Math.round(config.cooldownAfterErrorMs / 1000)} 秒。`
-        : '未开启回落 DSH，本轮已跳过回复。');
+    const hasCooldown = enteredCooldown !== undefined
+      ? Boolean(enteredCooldown)
+      : Number(state.runtime.cooldownUntil || 0) > now;
+    const cooldownText = hasCooldown
+      ? `CLI 冷却 ${Math.round(config.cooldownAfterErrorMs / 1000)} 秒`
+      : '本轮未触发 CLI 冷却';
+    let actionHint = '';
+    if (switchedToInternalFallback) {
+      const resetHint = primaryCooldownSec >= 60
+        ? `约 ${Math.ceil(primaryCooldownSec / 60)} 分钟后`
+        : `${Math.max(1, primaryCooldownSec)} 秒后`;
+      const tailHint = fallbackToDsh ? '双额度都耗尽才会回落备用后端。' : '双额度都耗尽才会进入全局冷却。';
+      actionHint = alreadyActed
+        ? `本轮已${repliedInTurn ? '实际回复' : '标记已读/完成动作'}，未重复触发；已自动切入 AGY 内部顶班（${internalFallbackModel || config.fallbackModel}），主模型 ${resetHint}自动切回，${tailHint}`
+        : `已自动切入 AGY 内部顶班（${internalFallbackModel || config.fallbackModel}），主模型 ${resetHint}自动切回；${tailHint}`;
+    } else if (alreadyActed) {
+      actionHint = repliedInTurn
+        ? '本轮已实际回复，未重复触发回落；后续建议检查或切换账号。'
+        : '本轮已标记已读/完成动作（未发重复消息），跳过本轮回落；后续新消息将按冷却策略处理。';
+    } else if (fallbackToDsh) {
+      actionHint = `已自动回落备用后端（${cfg?.dsh?.provider || 'dsh'}/${cfg?.dsh?.model || ''}）继续回复，${cooldownText}。`;
+    } else {
+      actionHint = `本轮未成功回复（${cooldownText}）；可在控制台开启「AGY 内部顶班」或备用 API 通道。`;
+    }
     return `⚠️【TealBridge Antigravity 账号异常提醒】\n• 异常类型：${title}\n• 当前账号：${accountLabel}\n• 触发会话：${key}\n• 详情：${cleanErr}\n• 处理：${actionHint}`;
   }
 
@@ -977,16 +1128,17 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     return { allowHostControl, spawnWorkspaceDir };
   }
 
-  function buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile, modelOverride = '' }) {
-    const chosenModel = String(modelOverride || config.model || '').trim() || config.model;
+  function buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile, modelOverride = '', model = config.model, effort = config.effort }) {
+    const chosenModel = String(modelOverride || model || config.model || '').trim() || config.model;
+    const chosenEffort = String(effort || config.effort || '').trim().toLowerCase();
     const args = [
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
       '--model', chosenModel
     ];
     // 带 -low/-medium/-high 等档位后缀的模型（如 gemini-helium-low）再传 --effort 会触发 CLI 报错并进入 120s 冷却
-    if (config.effort && !modelHasEffortSuffix(chosenModel)) {
-      args.push('--effort', config.effort);
+    if (chosenEffort && !modelHasEffortSuffix(chosenModel)) {
+      args.push('--effort', chosenEffort);
     }
     if (allowHostControl) {
       // 主人私聊控电脑专属轨道：独立主人工作区 + 仅对 private:<ownerQQ> 放开本机命令与文件操作权限
@@ -1033,10 +1185,12 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     return `${agentsTag}|${roleTag}`;
   }
 
-  function commitTurnSuccess({ key, existingCid, initCid, resultObj, durationMs }) {
+  function commitTurnSuccess({ key, existingCid, initCid, resultObj, durationMs, model = config.model, effort = config.effort, usingFallback = false }) {
     const cid = String(resultObj.conversation_id || initCid || existingCid || '').trim();
     const usage = resultObj.usage || {};
-    const now = Date.now();
+    const now = nowFn();
+    const usedModel = String(model || config.model || '').trim();
+    const usedEffort = String(effort || config.effort || '').trim();
     const prev = state.conversations[key] || {};
     const realContextTokens = readTranscriptLastContextTokens(cid) || Number(usage.input_tokens || 0);
     state.conversations[key] = {
@@ -1057,6 +1211,11 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     if (isChatKey(key)) {
       state.runtime.lastError = '';
       state.runtime.cooldownUntil = 0;
+      // 主模型跑通时清空主模型冷却；内部顶班模型跑通时保留主模型冷却直到其重置时间到期
+      if (!usingFallback && Number(state.runtime.primaryCooldownUntil || 0) > 0) {
+        state.runtime.primaryCooldownUntil = 0;
+        state.runtime.primaryCooldownReason = '';
+      }
       if (state.runtime.pendingRecoveryNotify) {
         emitRecoveryNotification('turn_success', { key, durationMs });
       } else {
@@ -1071,8 +1230,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       t: now,
       key,
       cid,
-      model: config.model,
-      effort: config.effort,
+      model: usedModel,
+      effort: usedEffort,
       durationMs,
       inputTokens: Number(usage.input_tokens || 0),
       cacheReadTokens: Number(usage.cache_read_tokens || 0),
@@ -1211,13 +1370,14 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     }
   }
 
-  function runSingleTurnNow({ key, promptText, timeoutOverrideMs = 0, modelOverride = '' }) {
+  function runSingleTurnNow({ key, promptText, timeoutOverrideMs = 0, modelOverride = '', model = config.model, effort = config.effort, usingFallback = false }) {
     return new Promise((resolve) => {
       const startedAt = Date.now();
       const sFile = ensureScopedSettingsFile();
       const existingCid = getConversationId(key);
       const { allowHostControl, spawnWorkspaceDir } = resolveSpawnContext(key);
-      const { args, env } = buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile, modelOverride });
+      const effectiveModel = String(modelOverride || model || config.model || '').trim() || config.model;
+      const { args, env } = buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile, modelOverride, model: effectiveModel, effort });
 
       let child;
       try {
@@ -1337,7 +1497,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
           return;
         }
 
-        resolve(commitTurnSuccess({ key, existingCid, initCid, resultObj, durationMs }));
+        resolve(commitTurnSuccess({ key, existingCid, initCid, resultObj, durationMs, model: effectiveModel, effort, usingFallback }));
       });
 
       try {
@@ -1359,7 +1519,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     });
   }
 
-  function runPersistentTurnNow({ key, promptText, timeoutOverrideMs = 0 }) {
+  function runPersistentTurnNow({ key, promptText, timeoutOverrideMs = 0, model = config.model, effort = config.effort, usingFallback = false }) {
     return new Promise((resolve) => {
       const startedAt = Date.now();
       const effectiveTimeoutMs = timeoutOverrideMs > 0 ? timeoutOverrideMs : config.timeoutMs;
@@ -1370,8 +1530,8 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         cliPath: config.cliPath,
         ws: spawnWorkspaceDir,
         hostCtrl: allowHostControl,
-        model: config.model,
-        effort: config.effort,
+        model,
+        effort,
         proxy: config.proxyUrl,
         sFile,
         mcp: getWorkspaceMcpSig(spawnWorkspaceDir),
@@ -1396,7 +1556,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
 
       if (!slot) {
         evictLruIdleDaemonIfFull(key);
-        const { args, env } = buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile });
+        const { args, env } = buildSpawnArgsAndEnv({ allowHostControl, existingCid, sFile, model, effort });
         let child;
         try {
           child = spawnImpl(config.cliPath, args, {
@@ -1493,7 +1653,10 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
                 existingCid: turn.existingCid,
                 initCid: turn.initCid,
                 resultObj: rObj,
-                durationMs
+                durationMs,
+                model: turn.model,
+                effort: turn.effort,
+                usingFallback: turn.usingFallback
               });
               slot.cid = committed.conversationId || slot.cid;
               if (slot.retireAfterTurn || slot.dead) {
@@ -1564,6 +1727,9 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         lastActivityAt: startedAt,
         existingCid,
         initCid: existingCid,
+        model,
+        effort,
+        usingFallback,
         hadProgress: false,
         settled: false,
         reusedDaemon,
@@ -1669,7 +1835,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
     }
   }
 
-  function runTurn({ key, promptText, timeoutOverrideMs = 0, modelOverride = '' }) {
+  function runTurn({ key, promptText, timeoutOverrideMs = 0, modelOverride = '', didActFn = null }) {
     const prevChain = turnChains.get(key) || Promise.resolve();
     const task = prevChain.then(async () => {
       if (config.lazyModeEnabled === true && isChatKey(key)) {
@@ -1686,16 +1852,23 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         return res;
       }
       const usePersistent = Boolean(config.persistentEnabled && isChatKey(key) && !(timeoutOverrideMs > 0) && !modelOverride);
-      let res = usePersistent
-        ? await runPersistentTurnNow({ key, promptText, timeoutOverrideMs })
-        : await runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride });
+      let active = (isChatKey(key) && !modelOverride)
+        ? resolveActiveModel(nowFn())
+        : { model: modelOverride || config.model, effort: config.effort, usingFallback: false, primaryCooldownLeftSec: 0 };
+      const executeOnce = (target, preferPersistent) => (
+        preferPersistent
+          ? runPersistentTurnNow({ key, promptText, timeoutOverrideMs, model: target.model, effort: target.effort, usingFallback: target.usingFallback })
+          : runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride, model: target.model, effort: target.effort, usingFallback: target.usingFallback })
+      );
+
+      let res = await executeOnce(active, usePersistent);
       const cidMissing = !res.ok && !res.timedOut && isConversationNotFoundError(res.error) && Boolean(getConversationId(key));
       if (cidMissing) {
         const deadCid = getConversationId(key);
         log(`[Antigravity CLI] 检测到会话文件缺失 (${key}，cid=${deadCid.slice(0, 8)})，已自动清空失效会话 ID 并重开新会话重试一次: ${res.error}`);
         clearConversation(key, 'cid_not_found');
         if (usePersistent) disposeDaemonSlot(key, 'cid_not_found_retry', true);
-        res = await runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride });
+        res = await executeOnce(active, false);
       }
       const transientNet = !res.ok && !res.timedOut && !res.hadProgress && isTransientNetworkCliError(res.error);
       if (!res.ok && !res.timedOut && !res.hadProgress && (res.reusedDaemon || transientNet)) {
@@ -1703,25 +1876,82 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
         log(`[Antigravity CLI] ${transientNet ? '检测到网络瞬断' : '常驻进程未就绪/无首响'} (${key})，等待 ${waitMs}ms 自动重拉一次: ${res.error}`);
         if (usePersistent) disposeDaemonSlot(key, transientNet ? 'transient_net_retry' : 'auto_fallback_retry', true);
         await new Promise((r) => setTimeout(r, waitMs));
-        res = await runSingleTurnNow({ key, promptText, timeoutOverrideMs, modelOverride });
+        res = await executeOnce(active, false);
       }
+
+      // 二级兜底：仅当主模型明确触发“额度耗尽/需等待重置”（isChatQuotaExhausted）且配置了 AGY 内部备用模型时，
+      // 才将主模型放入独立冷却并切入 AGY 内部顶班；普通 429 瞬时限流或容量波动不锁死主模型 10 分钟。
+      let primaryCooldownSec = 0;
+      let primaryQuotaErr = '';
+      if (!res.ok && !res.timedOut && isChatKey(key) && !modelOverride && !active.usingFallback && hasUsableInternalFallback()) {
+        if (isChatQuotaExhausted(res.error)) {
+          const { code } = classifyCliError(res.error);
+          primaryQuotaErr = String(res.error || '').slice(0, 300);
+          const now = nowFn();
+          const primaryWaitMs = parseQuotaResetDelayMs(res.error, Math.max(config.cooldownAfterErrorMs, 10 * 60 * 1000));
+          primaryCooldownSec = Math.ceil(primaryWaitMs / 1000);
+          state.runtime.primaryCooldownUntil = now + primaryWaitMs;
+          state.runtime.primaryCooldownReason = primaryQuotaErr;
+          saveState();
+          if (usePersistent) disposeDaemonSlot(key, 'primary_quota_internal_fallback', true);
+          const alreadyActedNow = Boolean(typeof didActFn === 'function' && didActFn());
+          if (!alreadyActedNow) {
+            log(`[Antigravity CLI] 主模型 ${config.model} 额度耗尽（${primaryCooldownSec}s 后恢复），本轮立即切换 AGY 内部顶班模型 ${config.fallbackModel}: ${primaryQuotaErr.slice(0, 180)}`);
+            active = { model: config.fallbackModel, effort: config.fallbackEffort, usingFallback: true, primaryCooldownLeftSec: primaryCooldownSec };
+            res = await executeOnce(active, false);
+            if (!res.ok && !res.timedOut && isConversationNotFoundError(res.error) && Boolean(getConversationId(key))) {
+              clearConversation(key, 'cid_not_found');
+              res = await executeOnce(active, false);
+            }
+            if (res.ok) {
+              res.model = active.model;
+              res.usedInternalFallback = true;
+              res.switchedToInternalFallback = true;
+              res.internalFallbackModel = active.model;
+              res.primaryCooldownSec = primaryCooldownSec;
+              return res;
+            }
+            // 备用顶班也失败：保留主因与切换元数据，方便上层准确告警“主备双失败”
+            res.switchedToInternalFallback = true;
+            res.internalFallbackModel = active.model;
+            res.primaryCooldownSec = primaryCooldownSec;
+            res.primaryQuotaError = primaryQuotaErr;
+          } else {
+            log(`[Antigravity CLI] 主模型 ${config.model} 额度耗尽（${primaryCooldownSec}s 后恢复），本轮已执行动作不重放；下条消息起自动切入 AGY 内部顶班 (${config.fallbackModel})`);
+            res.code = code;
+            res.enteredCooldown = false;
+            res.switchedToInternalFallback = true;
+            res.internalFallbackModel = config.fallbackModel;
+            res.primaryCooldownSec = primaryCooldownSec;
+            return res;
+          }
+        }
+      }
+
       if (!res.ok) {
         if (res.timedOut && res.hadProgress) {
           // 热闹群聊持续推进工具直到单轮总时长封顶，并非账号或网络故障，不进入全局冷却免误伤私聊
+          res.enteredCooldown = false;
           log(`[Antigravity CLI] ${key} 活跃会话触发总时长保护退出（不进入冷却）: ${res.error}`);
         } else if (!isChatKey(key)) {
           const now = nowFn();
+          res.enteredCooldown = false;
           state.runtime.workerCooldownUntil = now + config.cooldownAfterErrorMs;
           saveState();
           log(`[Antigravity CLI] 后台工蜂 ${key} 调用失败，仅后台工蜂冷却 ${Math.round(config.cooldownAfterErrorMs / 1000)}s（不连坐主聊天）: ${String(res.error || '未知错误').slice(0, 200)}`);
         } else {
           const now = nowFn();
+          res.enteredCooldown = true;
           const cleanErr = String(res.error || '未知错误').slice(0, 300);
           const { code, title } = classifyCliError(cleanErr);
+          res.code = code;
           const acc = readCliAuthAccount();
+          const globalCooldownMs = code === 'quota'
+            ? Math.min(config.cooldownAfterErrorMs * 5, parseQuotaResetDelayMs(cleanErr, config.cooldownAfterErrorMs))
+            : config.cooldownAfterErrorMs;
           state.runtime.lastError = cleanErr;
           state.runtime.lastErrorAt = now;
-          state.runtime.cooldownUntil = now + config.cooldownAfterErrorMs;
+          state.runtime.cooldownUntil = now + globalCooldownMs;
           state.runtime.pendingRecoveryNotify = {
             failedAt: now,
             cooldownUntil: state.runtime.cooldownUntil,
@@ -1733,8 +1963,12 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
           };
           saveState();
           scheduleCooldownRecoveryCheck(state.runtime.cooldownUntil);
-          log(`[Antigravity CLI] ${key} 调用失败，进入 ${Math.round(config.cooldownAfterErrorMs / 1000)}s 冷却: ${cleanErr}`);
+          const doubleNote = active.usingFallback ? `（主模型与 AGY 内部顶班 ${active.model} 双双失败）` : '';
+          log(`[Antigravity CLI] ${key} 调用失败${doubleNote}，进入 ${Math.round(globalCooldownMs / 1000)}s 冷却: ${cleanErr}`);
         }
+      } else {
+        res.model = active.model;
+        res.usedInternalFallback = active.usingFallback;
       }
       return res;
     });
@@ -2048,6 +2282,7 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
   function getSummary({ date, hours } = {}) {
     const now = nowFn();
     const cooldownLeftMs = Math.max(0, Number(state.runtime.cooldownUntil || 0) - now);
+    const activeInfo = resolveActiveModel(now);
     const cliExists = Boolean(config.cliPath && fs.existsSync(config.cliPath));
     const effectiveWsDir = resolveSandboxWorkspaceDir();
     const wsExists = Boolean(effectiveWsDir && fs.existsSync(effectiveWsDir));
@@ -2097,7 +2332,11 @@ export function createAntigravityCli({ cfg, stateDir, onRotate = null, onTurnUsa
       runtime: {
         ...state.runtime,
         inCooldown: cooldownLeftMs > 0,
-        cooldownLeftSec: Math.ceil(cooldownLeftMs / 1000)
+        cooldownLeftSec: Math.ceil(cooldownLeftMs / 1000),
+        usingInternalFallback: activeInfo.usingFallback && cooldownLeftMs <= 0,
+        activeModel: activeInfo.model,
+        activeEffort: activeInfo.effort,
+        primaryCooldownLeftSec: activeInfo.primaryCooldownLeftSec
       },
       conversations: Object.entries(state.conversations).map(([key, v]) => ({
         key,

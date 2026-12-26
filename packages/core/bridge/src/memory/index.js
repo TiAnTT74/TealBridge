@@ -346,10 +346,30 @@ export class HybridMemory {
           let vecRank = 0;
           for (const hit of vecFacts) {
             const t = String(hit.item?.text || '').trim();
-            if (!t || seenVec.has(t)) continue;
+            if (!t || seenVec.has(t) || coldSet.has(t) || isFilteredMemoryNoise(t)) continue;
             seenVec.add(t);
             vecRank += 1;
             addRrf(t, hit.item?.created_at, vecRank, 1.1);
+          }
+          // 显式追问假前提保底（Sovereign Floor = 2）：
+          // 当用户明确追问旧事（如「还记得上次…」「不是说过…吗」），即便记错细节导致
+          // 常规 0.55 门槛有效命中不足 2 条，也放松至 0.36 保底捞出 2 条最接近真记忆用于纠偏。
+          const isExplicitRecall = /(?:还记得|记不记得|记得吗|不是说|有没有说|说过.*吗|聊过|哪天|几号|啥时候|什么时候)/.test(timeSourceText)
+            || (/(?:上次|之前|以前|那次|那天)/.test(timeSourceText) && /[?？]|吗|呢|啥|什么|哪|谁/.test(timeSourceText));
+          if (isExplicitRecall && vecRank < 2) {
+            try {
+              const rescueHits = await this.vectorStore.searchFacts(this.filesStore.factsFile, chatKey, searchQuery, {
+                k: 4, minScore: 0.36, crossSession: this.crossSession !== false, excludeGroups: this.excludeGroups, now
+              });
+              for (const hit of rescueHits) {
+                if (vecRank >= 2) break;
+                const t = String(hit.item?.text || '').trim();
+                if (!t || seenVec.has(t) || coldSet.has(t) || isFilteredMemoryNoise(t)) continue;
+                seenVec.add(t);
+                vecRank += 1;
+                addRrf(t, hit.item?.created_at, vecRank, 0.95);
+              }
+            } catch {}
           }
         }
 

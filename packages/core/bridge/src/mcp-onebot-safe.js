@@ -19,17 +19,12 @@ import { z } from 'zod';
 import { SENSITIVE_RE } from './sensitive.js';
 import { serializeModelData, normalizeSendMessagesInput } from './qq-model-view.js';
 import { CODE_ROOT, resolveDataDir } from './runtime-paths.js';
+import { readConfigDecryptedSync, isDpapiCiphertext } from './ops/dpapi-secrets.js';
 
 const ROOT = resolveDataDir();
 
 function loadConfig() {
-  try {
-    let text = fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8');
-    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-    return JSON.parse(text);
-  } catch {
-    return {};
-  }
+  return readConfigDecryptedSync(path.join(ROOT, 'config.json'));
 }
 
 const cfg = loadConfig();
@@ -52,9 +47,10 @@ function getAccess() {
 function getOneBotConfig() {
   const c = getConfig();
   const ob = { ...(c.snowluma ?? {}), ...(c.onebot ?? {}) };
+  const rawToken = String(ob.httpAccessToken || ob.accessToken || '').trim();
   return {
     httpUrl: String(ob.httpUrl ?? '').trim().replace(/\/+$/, ''),
-    token: String(ob.httpAccessToken || ob.accessToken || '').trim()
+    token: isDpapiCiphertext(rawToken) ? '' : rawToken
   };
 }
 

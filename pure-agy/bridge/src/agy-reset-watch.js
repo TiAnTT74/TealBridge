@@ -1,102 +1,258 @@
-// Google Antigravity 全员额度重置中文 RSS（VanemKrAu/antigravity-reset-cn）自动播报器。
-// 仅做只读 RSS 拉取与 <guid> 增量去重：0 Token 消耗、不碰账号登录态；
-// 首次启动仅记录历史基线不刷屏，后续有新公告时再发往指定 QQ 群。
+// AIHOT 额度重置公告自动播报器（Antigravity / Codex / Claude / MiniMax / Grok Bot）。
+// 仅做只读 JSON 拉取与按源/按目标增量去重：0 Token 消耗、不碰账号登录态；
+// 每个平台首次启动仅记录历史基线不刷屏，后续有官方预告（announced）或确认重置（confirmed）时同步发往指定 QQ 群与主人私聊。
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { URL } from 'node:url';
-import { safeFetch } from '../../../packages/core/bridge/src/safe-fetch.js';
+import { decodeBodyStream, safeFetch } from '../../../packages/core/bridge/src/safe-fetch.js';
 
-export const DEFAULT_FEED_URLS = Object.freeze([
-  'https://antigravity-reset-cn.vanemwalker.workers.dev/feed.xml',
-  'https://cdn.jsdelivr.net/gh/VanemKrAu/antigravity-reset-cn@main/feed.xml',
-  'https://vanemkrau.github.io/antigravity-reset-cn/feed.xml'
+export const AIHOT_RESET_SOURCES = Object.freeze([
+  Object.freeze({
+    key: 'antigravity',
+    label: 'Antigravity',
+    url: 'https://aihot.news/api/v1/antigravity-resets'
+  }),
+  Object.freeze({
+    key: 'codex',
+    label: 'Codex',
+    url: 'https://aihot.news/api/v1/codex-resets'
+  }),
+  Object.freeze({
+    key: 'claude',
+    label: 'Claude',
+    url: 'https://aihot.news/api/v1/claude-resets'
+  }),
+  Object.freeze({
+    key: 'minimax',
+    label: 'MiniMax',
+    url: 'https://aihot.news/api/v1/minimax-resets'
+  }),
+  Object.freeze({
+    key: 'grok',
+    label: 'Grok Bot',
+    url: 'https://aihot.news/api/v1/grok-bot-resets'
+  })
 ]);
 
-const MAX_SEEN_GUIDS = 80;
-const MAX_FEED_BYTES = 512 * 1024;
+export const DEFAULT_RESET_SOURCE_KEYS = Object.freeze(['antigravity', 'codex']);
+const VALID_SOURCE_KEYS = new Set(AIHOT_RESET_SOURCES.map((s) => s.key));
+
+/** 解析群号配置：支持单个群号、逗号/中文逗号/分号/空格分隔的多群字符串或字符串数组，自动去重。 */
+export function parseResetGroupIds(raw) {
+  const parts = Array.isArray(raw)
+    ? raw.flatMap((v) => String(v ?? '').split(/[,，;；\s]+/))
+    : String(raw ?? '').split(/[,，;；\s]+/);
+  const out = [];
+  const seen = new Set();
+  for (const p of parts) {
+    const id = p.trim();
+    if (!/^\d{5,12}$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** 归一化已勾选的监控平台键列表（未传时默认 antigravity + codex；显式传空数组则保留空）。 */
+export function normalizeResetSourceKeys(input) {
+  if (!Array.isArray(input)) return [...DEFAULT_RESET_SOURCE_KEYS];
+  const wanted = new Set(
+    input
+      .map((k) => String(k || '').trim().toLowerCase())
+      .filter((k) => VALID_SOURCE_KEYS.has(k))
+  );
+  return AIHOT_RESET_SOURCES.map((s) => s.key).filter((k) => wanted.has(k));
+}
+
+const MAX_SEEN_IDS = 120;
+const MAX_SEEN_TARGET_KEYS = 5000;
+const SEEN_TARGET_TTL_MS = 30 * 3600 * 1000;
+const MAX_FEED_BYTES = 2 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 12000;
 const STALE_ITEM_MAX_AGE_MS = 24 * 3600 * 1000;
 const ERROR_LOG_THROTTLE_MS = 60 * 60 * 1000;
+const MAX_PER_SOURCE_PER_TARGET = 2;
 
-function decodeXmlText(raw) {
-  return String(raw ?? '')
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;|&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number(dec);
-      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-    })
-    .replace(/&amp;/g, '&');
+function createDecompressor(encoding) {
+  const enc = String(encoding || '').trim().toLowerCase();
+  if (!enc || enc === 'identity') return null;
+  if (enc === 'gzip' || enc === 'x-gzip') return zlib.createGunzip();
+  if (enc === 'deflate') return zlib.createInflate();
+  if (enc === 'br') return zlib.createBrotliDecompress();
+  return null;
 }
 
-function extractTag(block, tagName) {
-  const m = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)</${tagName}>`, 'i').exec(block);
-  return m ? decodeXmlText(m[1]).trim() : '';
+function parseMs(raw) {
+  if (!raw) return 0;
+  const ms = Date.parse(String(raw));
+  return Number.isFinite(ms) ? ms : 0;
 }
 
-function cleanDescriptionSummary(rawDesc, title) {
-  let html = String(rawDesc ?? '');
-  // 只保留中文译文主体，去掉底部的「原文：」「适用范围：」「查看原帖」尾注
-  const cutMarkers = [/<p[^>]*>\s*原文[:：]/i, /<p[^>]*>\s*适用范围[:：]/i, /<p[^>]*>\s*<a\b/i];
-  for (const re of cutMarkers) {
-    const idx = html.search(re);
-    if (idx >= 0) html = html.slice(0, idx);
+function buildAudienceText(ev) {
+  const parts = [];
+  const p = ev?.presentation || {};
+  for (const raw of [p.audienceZh, p.productsZh]) {
+    const text = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (text && !parts.includes(text)) parts.push(text);
   }
-  const lines = html
-    .replace(/<\/(?:p|div|li|br)\s*>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .split(/\r?\n/)
-    .map((l) => l.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  if (!lines.length) return '';
-  // 首行常是加粗重复标题（如 "Gemini + Neon 额度重置 · 全体用户"），若与 title 重叠则跳过
-  if (lines.length > 1 && title && (title.includes(lines[0].split('·')[0].trim()) || lines[0].includes('额度重置'))) {
-    lines.shift();
+  if (!parts.length) {
+    const scope = String(ev?.scope || '').replace(/\s+/g, ' ').trim();
+    if (scope) parts.push(scope);
   }
-  return lines.join('\n').trim();
+  return parts.join(' · ');
 }
 
-/** 解析 RSS XML 为按时间降序排列的条目数组。 */
-export function parseRssFeed(xml) {
+function extractScheduleText(ev) {
+  const sched = ev?.schedule;
+  if (typeof sched === 'string' && sched.trim()) return sched.replace(/\s+/g, ' ').trim();
+  if (sched && typeof sched === 'object' && typeof sched.label === 'string' && sched.label.trim()) {
+    return sched.label.replace(/\s+/g, ' ').trim();
+  }
+  const est = ev?.estimate?.label;
+  if (typeof est === 'string' && est.trim()) return est.replace(/\s+/g, ' ').trim();
+  return '';
+}
+
+function formatBeijingMinute(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('zh-CN', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(new Date(ms));
+    const pick = (t) => parts.find((p) => p.type === t)?.value || '';
+    const y = pick('year');
+    const m = pick('month');
+    const d = pick('day');
+    const h = pick('hour') === '24' ? '00' : pick('hour');
+    const min = pick('minute');
+    return y && m && d && h && min ? `${y}-${m}-${d} ${h}:${min}` : '';
+  } catch {
+    return '';
+  }
+}
+
+function normalizeFullZhText(raw) {
+  return String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** 解析 AIHOT 重置 API JSON 为按时间降序排列的事件数组（默认含预告 announced 与已确认 confirmed）。 */
+export function parseAihotResetEvents(jsonText, sourceMeta = {}, { includeAnnounced = true } = {}) {
+  const sourceKey = String(sourceMeta.key || 'unknown').trim();
+  const sourceLabel = String(sourceMeta.label || sourceKey).trim();
+  const data = JSON.parse(String(jsonText || ''));
+  if (!data || typeof data !== 'object' || !Array.isArray(data.events)) {
+    throw new Error(`AIHOT ${sourceLabel} 响应缺少 events 数组`);
+  }
   const items = [];
   const seen = new Set();
-  for (const match of String(xml ?? '').matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
-    const block = match[1];
-    const title = extractTag(block, 'title').replace(/\s+/g, ' ').trim();
-    const link = extractTag(block, 'link').replace(/\s+/g, '').trim();
-    const guid = (extractTag(block, 'guid') || link || title).trim();
-    const pubDate = extractTag(block, 'pubDate').trim();
-    const rawDesc = extractTag(block, 'description');
-    if (!guid || !title || seen.has(guid)) continue;
-    seen.add(guid);
-    const parsedMs = pubDate ? Date.parse(pubDate) : NaN;
-    const pubMs = Number.isFinite(parsedMs) ? parsedMs : 0;
-    const summary = cleanDescriptionSummary(rawDesc, title);
-    items.push({ guid, title, link, pubDate, pubMs, summary });
+  for (const ev of data.events) {
+    if (!ev || typeof ev !== 'object') continue;
+    const status = String(ev.status || '').trim();
+    if (status !== 'confirmed' && !(includeAnnounced && status === 'announced')) continue;
+    const rawId = String(ev.id || '').trim();
+    if (!rawId) continue;
+    // 以 id:status 区分阶段：同一事件先推预告，后续翻转为 confirmed 时仍能再推一次确认完成
+    const id = `${rawId}:${status}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const latestPost = Array.isArray(ev.posts) && ev.posts.length ? ev.posts[0] : null;
+    const label = String(ev.label || ev.displayLabel || '').replace(/\s+/g, ' ').trim();
+    const title = String(ev.title || `${sourceLabel} 额度重置`).replace(/\s+/g, ' ').trim();
+    const stage = String(latestPost?.stage || '').replace(/\s+/g, ' ').trim();
+    const scheduleText = extractScheduleText(ev);
+    const audience = buildAudienceText(ev);
+    const summary = String(latestPost?.text || '').replace(/\s+/g, ' ').trim();
+    const bodyZh = normalizeFullZhText(latestPost?.fullText) || summary;
+    const author = String(latestPost?.author || '').replace(/^@+/, '').trim();
+    const link = String(latestPost?.url || ev.url || '').replace(/\s+/g, '').trim();
+    // 预告事件不使用 updatedAt（防止 AIHOT 事后修改旧标题导致旧预告被误判为新消息）
+    const eventMs = status === 'confirmed'
+      ? parseMs(ev.confirmedAt || latestPost?.publishedAt || ev.updatedAt || ev.createdAt)
+      : parseMs(latestPost?.publishedAt || ev.createdAt);
+    const timeZh = formatBeijingMinute(eventMs);
+
+    items.push({
+      id,
+      eventId: rawId,
+      status,
+      stage,
+      sourceKey,
+      sourceLabel,
+      label,
+      title,
+      scheduleText,
+      audience,
+      summary,
+      bodyZh,
+      author,
+      timeZh,
+      link,
+      eventMs
+    });
   }
-  items.sort((a, b) => (b.pubMs || 0) - (a.pubMs || 0));
+  items.sort((a, b) => (b.eventMs || 0) - (a.eventMs || 0));
   return items;
 }
 
-/** 将一条重置公告格式化为适合 QQ 群发送的紧凑文本。 */
+const GRAPHEME_SEGMENTER = typeof Intl !== 'undefined' && Intl.Segmenter
+  ? new Intl.Segmenter('zh-CN', { granularity: 'grapheme' })
+  : null;
+
+function truncateCodePoints(text, maxChars = 900) {
+  const s = String(text || '');
+  const units = GRAPHEME_SEGMENTER
+    ? Array.from(GRAPHEME_SEGMENTER.segment(s), (seg) => seg.segment)
+    : Array.from(s);
+  if (units.length <= maxChars) return s;
+  return `${units.slice(0, Math.max(0, maxChars - 3)).join('')}...`;
+}
+
+/** 将一条重置公告/预告格式化为适合 QQ 群/私聊发送的完整中文文本。 */
 export function formatResetBroadcast(item) {
-  const title = String(item?.title || 'Antigravity 额度重置').trim();
-  const rawSummary = String(item?.summary || '').trim();
-  const summary = rawSummary.length > 240 ? `${rawSummary.slice(0, 237)}...` : rawSummary;
+  const sourceLabel = String(item?.sourceLabel || item?.sourceKey || 'AI').trim();
+  const isAnnounced = String(item?.status || '') === 'announced';
+  const rawTitle = String(item?.title || `${sourceLabel} 额度重置`).trim();
+  const baseTitle = isAnnounced && /已过预计|未核实/.test(rawTitle)
+    ? (String(item?.stage || '').trim() || `${sourceLabel} 额度重置预告`)
+    : rawTitle;
+  const label = String(item?.label || '').trim();
+  const titleLine = label && !baseTitle.includes(label) ? `${baseTitle}（${label}）` : baseTitle;
+  const timeZh = String(item?.timeZh || '').trim() || formatBeijingMinute(Number(item?.eventMs || 0));
+  const scheduleText = String(item?.scheduleText || '').trim();
+  const audience = String(item?.audience || '').trim();
+  const rawBody = normalizeFullZhText(item?.bodyZh || item?.summary || '');
+  const bodyZh = truncateCodePoints(rawBody, 900);
+  const author = String(item?.author || '').replace(/^@+/, '').trim();
   const link = String(item?.link || '').trim();
-  const lines = ['🔔【反重力额度重置公告】', `📌 ${title}`];
-  if (summary) lines.push(`📝 ${summary}`);
+
+  const header = isAnnounced
+    ? `⏳【${sourceLabel} 额度重置预告】`
+    : `🔔【${sourceLabel} 额度重置】`;
+  const lines = [header, `📌 ${titleLine}`];
+  if (timeZh) lines.push(`🕒 时间：${timeZh}（北京时间）`);
+  if (scheduleText && scheduleText !== timeZh) lines.push(isAnnounced ? `🕒 预计：${scheduleText}` : `🕒 计划：${scheduleText}`);
+  if (audience) lines.push(`👥 范围：${audience}`);
+  if (bodyZh) {
+    lines.push('');
+    lines.push('📝 原帖全文（中文）：');
+    lines.push(bodyZh);
+  }
+  if (author || link) lines.push('');
+  if (author) lines.push(`👤 @${author}`);
   if (link) lines.push(`🔗 ${link}`);
   return lines.join('\n');
 }
@@ -153,8 +309,10 @@ function fetchViaHttpProxy(urlString, proxyUrl, timeoutMs = FETCH_TIMEOUT_MS, ma
         path: target.pathname + target.search,
         method: 'GET',
         headers: {
-          'user-agent': 'qq-bridge-reset-watch/1.0',
-          accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8'
+          'user-agent': 'qq-bridge-reset-watch/2.0',
+          accept: 'application/json',
+          // AIHOT 要求压缩传输（不带 gzip/br 会返回 406 compression_required）
+          'accept-encoding': 'gzip, deflate, br'
         },
         rejectUnauthorized: true,
         timeout: timeoutMs
@@ -165,51 +323,48 @@ function fetchViaHttpProxy(urlString, proxyUrl, timeoutMs = FETCH_TIMEOUT_MS, ma
           finish(new Error(`HTTP ${status}`));
           return;
         }
-        const chunks = [];
-        let size = 0;
-        resp.on('data', (chunk) => {
-          size += chunk.length;
-          if (size > maxBytes) {
-            resp.destroy();
-            finish(new Error('RSS 响应体超过上限'));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        resp.on('error', (err) => finish(err));
-        resp.on('end', () => finish(null, Buffer.concat(chunks).toString('utf8')));
+        const decompressor = createDecompressor(resp.headers['content-encoding']);
+        decodeBodyStream(resp, decompressor, maxBytes)
+          .then((buf) => finish(null, Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || '')))
+          .catch((err) => finish(err));
+      });
+      httpsReq.on('timeout', () => {
+        finish(new Error(`请求超时 (${timeoutMs}ms)`));
+        httpsReq?.destroy();
       });
       httpsReq.on('error', (err) => finish(err));
       httpsReq.end();
     });
-    proxyReq.on('timeout', () => finish(new Error(`代理连接超时 (${timeoutMs}ms)`)));
+    proxyReq.on('timeout', () => {
+      finish(new Error(`代理连接超时 (${timeoutMs}ms)`));
+      proxyReq?.destroy();
+    });
     proxyReq.on('error', (err) => finish(err));
     proxyReq.end();
   });
 }
 
-export async function fetchFeedWithFallback(urls, { proxyUrl = '', safeFetchImpl = safeFetch } = {}) {
+export async function fetchAihotJson(url, { proxyUrl = '', safeFetchImpl = safeFetch } = {}) {
   let lastErr = null;
-  for (const url of urls) {
-    if (proxyUrl) {
-      try {
-        const body = await fetchViaHttpProxy(url, proxyUrl, FETCH_TIMEOUT_MS, MAX_FEED_BYTES);
-        if (body) return { url, body };
-      } catch (proxyErr) {
-        lastErr = proxyErr;
-      }
+  // 先走直连（AIHOT 国内走 EdgeOne，延迟更低且不依赖代理可用性），失败再回退代理
+  try {
+    const res = await safeFetchImpl(url, MAX_FEED_BYTES);
+    if (res?.statusCode >= 200 && res?.statusCode < 300 && res?.body) {
+      return { url, body: res.body };
     }
+    lastErr = new Error(`HTTP ${res?.statusCode ?? 'unknown'}`);
+  } catch (err) {
+    lastErr = err;
+  }
+  if (proxyUrl) {
     try {
-      const res = await safeFetchImpl(url, MAX_FEED_BYTES);
-      if (res?.statusCode >= 200 && res?.statusCode < 300 && res?.body) {
-        return { url, body: res.body };
-      }
-      lastErr = new Error(`HTTP ${res?.statusCode ?? 'unknown'}`);
-    } catch (err) {
-      lastErr = err;
+      const body = await fetchViaHttpProxy(url, proxyUrl, FETCH_TIMEOUT_MS, MAX_FEED_BYTES);
+      if (body) return { url, body };
+    } catch (proxyErr) {
+      lastErr = proxyErr;
     }
   }
-  throw lastErr ?? new Error('所有 RSS 订阅源均拉取失败');
+  throw lastErr ?? new Error(`拉取 AIHOT 接口失败：${url}`);
 }
 
 function readJsonSafe(file, fallback) {
@@ -229,40 +384,118 @@ function writeJsonAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 
+function normalizeSourceState(raw, nowMs = Date.now()) {
+  const seenTargetMap = {};
+  if (raw?.seenTargetMap && typeof raw.seenTargetMap === 'object') {
+    for (const [k, ts] of Object.entries(raw.seenTargetMap)) {
+      const n = Number(ts);
+      if (k && Number.isFinite(n) && nowMs - n <= SEEN_TARGET_TTL_MS) seenTargetMap[String(k)] = n;
+    }
+  }
+  if (Array.isArray(raw?.seenTargetKeys)) {
+    for (const k of raw.seenTargetKeys) {
+      const ks = String(k || '');
+      if (ks && !(ks in seenTargetMap)) seenTargetMap[ks] = nowMs;
+    }
+  }
+  return {
+    initializedAt: Number(raw?.initializedAt || 0),
+    suppressThroughMs: Number(raw?.suppressThroughMs || 0),
+    lastCheckedAt: Number(raw?.lastCheckedAt || 0),
+    baselineIds: Array.isArray(raw?.baselineIds) ? raw.baselineIds.map(String).slice(-MAX_SEEN_IDS) : [],
+    seenTargetMap,
+    seenTargetKeys: Object.keys(seenTargetMap).slice(-MAX_SEEN_TARGET_KEYS),
+    lastError: String(raw?.lastError || '')
+  };
+}
+
 /**
- * 创建 Antigravity 全员额度重置 RSS 自动播报器。
+ * 创建 AIHOT（Antigravity + Codex 等）额度重置自动播报器。
  */
 export function createAgyResetWatch({
   stateDir,
   getConfig,
-  sendGroupMessage,
+  sendGroupMessage = async () => false,
+  sendPrivateMessage = async () => false,
   isMuted = () => false,
   log = () => {},
-  fetchFeedImpl = null,
+  fetchJsonImpl = null,
+  sources = null,
   nowFn = Date.now
 }) {
   const stateFile = path.join(stateDir, 'agy-reset-watch.json');
   const persisted = readJsonSafe(stateFile, null);
   const state = {
-    initializedAt: Number(persisted?.initializedAt || 0),
-    lastCheckedAt: Number(persisted?.lastCheckedAt || 0),
-    lastPubMs: Number(persisted?.lastPubMs || 0),
-    seenGuids: Array.isArray(persisted?.seenGuids) ? persisted.seenGuids.map(String).slice(-MAX_SEEN_GUIDS) : [],
-    lastError: String(persisted?.lastError || '')
+    version: 3,
+    sources: {}
   };
+  if (persisted?.version === 3 && persisted?.sources && typeof persisted.sources === 'object') {
+    for (const [k, v] of Object.entries(persisted.sources)) {
+      state.sources[k] = normalizeSourceState(v, nowFn());
+    }
+  } else if (persisted && typeof persisted === 'object' && (persisted.initializedAt || persisted.lastPubMs || Array.isArray(persisted.seenGuids))) {
+    // 平滑迁移旧版无 version 状态：沿用旧 lastPubMs/initializedAt 作为严格抑制水位 suppressThroughMs，
+    // 严格只放行晚于该水位的全新公告（绝不重播刚播过的旧公告，也不吞掉升级窗口内的新公告）
+    const floorMs = Math.max(Number(persisted.lastPubMs || 0), Number(persisted.initializedAt || 0));
+    state.sources.antigravity = normalizeSourceState({
+      initializedAt: floorMs,
+      suppressThroughMs: floorMs,
+      lastCheckedAt: Number(persisted.lastCheckedAt || 0),
+      baselineIds: Array.isArray(persisted.seenGuids) ? persisted.seenGuids : [],
+    }, nowFn());
+  }
 
   let timer = null;
   let bootTimer = null;
   let checking = false;
-  let lastErrLogAt = 0;
+  const lastErrLogAtBySource = new Map();
+
+  function getSourceState(key) {
+    if (!state.sources[key]) state.sources[key] = normalizeSourceState(null, nowFn());
+    return state.sources[key];
+  }
+
+  function pruneSeenTargetMap(srcState, now) {
+    if (!srcState.seenTargetMap || typeof srcState.seenTargetMap !== 'object') srcState.seenTargetMap = {};
+    const entries = Object.entries(srcState.seenTargetMap)
+      .filter(([, ts]) => Number.isFinite(Number(ts)) && now - Number(ts) <= SEEN_TARGET_TTL_MS)
+      .sort((a, b) => Number(a[1]) - Number(b[1]));
+    const trimmed = entries.length > MAX_SEEN_TARGET_KEYS ? entries.slice(-MAX_SEEN_TARGET_KEYS) : entries;
+    srcState.seenTargetMap = Object.fromEntries(trimmed);
+    srcState.seenTargetKeys = trimmed.map(([k]) => k);
+  }
 
   function saveState() {
     try {
-      state.seenGuids = state.seenGuids.slice(-MAX_SEEN_GUIDS);
+      const now = nowFn();
+      for (const s of Object.values(state.sources)) {
+        s.baselineIds = s.baselineIds.slice(-MAX_SEEN_IDS);
+        pruneSeenTargetMap(s, now);
+      }
       writeJsonAtomic(stateFile, state);
     } catch (err) {
       log(`[agy-reset-watch] 保存状态失败: ${err?.message ?? err}`);
     }
+  }
+
+  function resolveTargets(cfg) {
+    const targets = [];
+    const groupIds = parseResetGroupIds(cfg.groupIds ?? cfg.groupId);
+    const ownerQQ = String(cfg.ownerQQ || '').trim();
+    for (const gid of groupIds) {
+      targets.push({ key: `group:${gid}`, kind: 'group', id: gid });
+    }
+    if (cfg.privateEnabled !== false && ownerQQ) {
+      targets.push({ key: `private:${ownerQQ}`, kind: 'private', id: ownerQQ });
+    }
+    return targets;
+  }
+
+  function resolveActiveSources(cfg) {
+    if (Array.isArray(sources) && sources.length) return sources;
+    const keys = normalizeResetSourceKeys(cfg?.sources);
+    const keySet = new Set(keys);
+    return AIHOT_RESET_SOURCES.filter((s) => keySet.has(s.key));
   }
 
   async function checkOnce() {
@@ -270,87 +503,127 @@ export function createAgyResetWatch({
     checking = true;
     try {
       const cfg = (typeof getConfig === 'function' ? getConfig() : {}) || {};
-      const groupId = String(cfg.groupId || '').trim();
-      if (!cfg.enabled || !groupId) {
+      const targets = resolveTargets(cfg);
+      if (!cfg.enabled || !targets.length) {
         return { ok: true, skipped: 'disabled' };
       }
 
-      const urls = Array.isArray(cfg.feedUrls) && cfg.feedUrls.length ? cfg.feedUrls : DEFAULT_FEED_URLS;
       const now = nowFn();
-      let xml = '';
-      let sourceUrl = '';
-      try {
-        const fetched = fetchFeedImpl
-          ? await fetchFeedImpl(urls, { proxyUrl: cfg.proxyUrl || '' })
-          : await fetchFeedWithFallback(urls, { proxyUrl: cfg.proxyUrl || '' });
-        xml = String(fetched?.body || '');
-        sourceUrl = String(fetched?.url || urls[0] || '');
-      } catch (err) {
-        const msg = err?.message ?? String(err);
-        state.lastCheckedAt = now;
-        state.lastError = msg.slice(0, 200);
-        if (now - lastErrLogAt >= ERROR_LOG_THROTTLE_MS) {
-          lastErrLogAt = now;
-          log(`[agy-reset-watch] 拉取订阅失败（静默跳过，不影响聊天）: ${state.lastError}`);
+      const activeSources = resolveActiveSources(cfg);
+      if (!activeSources.length) {
+        return { ok: true, skipped: 'no_sources', sent: 0 };
+      }
+      let totalSent = 0;
+      let anyError = false;
+      const results = {};
+
+      for (const src of activeSources) {
+        const srcState = getSourceState(src.key);
+        let body = '';
+        try {
+          const fetched = fetchJsonImpl
+            ? await fetchJsonImpl(src.url, { proxyUrl: cfg.proxyUrl || '', source: src })
+            : await fetchAihotJson(src.url, { proxyUrl: cfg.proxyUrl || '' });
+          body = String(fetched?.body || '');
+        } catch (err) {
+          anyError = true;
+          const msg = err?.message ?? String(err);
+          srcState.lastCheckedAt = now;
+          srcState.lastError = msg.slice(0, 200);
+          results[src.key] = { ok: false, error: srcState.lastError };
+          const lastAt = lastErrLogAtBySource.get(src.key) || 0;
+          if (now - lastAt >= ERROR_LOG_THROTTLE_MS) {
+            lastErrLogAtBySource.set(src.key, now);
+            log(`[agy-reset-watch] 拉取 ${src.label} 失败（静默跳过，不影响聊天）: ${srcState.lastError}`);
+          }
+          continue;
         }
-        return { ok: false, error: state.lastError };
-      }
 
-      const items = parseRssFeed(xml);
-      state.lastCheckedAt = now;
-      state.lastError = '';
-      if (!items.length) {
-        saveState();
-        return { ok: true, items: 0, sent: 0 };
-      }
-
-      // 首次初始化：仅登记历史基线，不刷屏播报旧公告
-      if (!state.initializedAt) {
-        state.initializedAt = now;
-        const newestMs = Math.max(...items.map((it) => it.pubMs || 0), 0);
-        state.lastPubMs = newestMs;
-        state.seenGuids = items.slice(0, MAX_SEEN_GUIDS).reverse().map((it) => it.guid);
-        saveState();
-        log(`[agy-reset-watch] 首次基线就绪（来源 ${sourceUrl}）：已收录 ${items.length} 条历史公告，最新「${items[0].title}」`);
-        return { ok: true, baseline: true, items: items.length, sent: 0 };
-      }
-
-      const seenSet = new Set(state.seenGuids);
-      const freshItems = items
-        .filter((it) => {
-          if (seenSet.has(it.guid)) return false;
-          if (it.pubMs > 0 && state.lastPubMs > 0 && it.pubMs < state.lastPubMs - 60_000) return false;
-          if (it.pubMs > 0 && now - it.pubMs > STALE_ITEM_MAX_AGE_MS) return false;
-          return true;
-        })
-        // 先发较早的新条目，最多连发 2 条防止源站重建 ID 时刷屏
-        .slice(0, 2)
-        .reverse();
-
-      if (!freshItems.length) {
-        saveState();
-        return { ok: true, sent: 0 };
-      }
-
-      if (isMuted(groupId)) {
-        return { ok: true, skipped: 'muted', pending: freshItems.length };
-      }
-
-      let sent = 0;
-      for (const item of freshItems) {
-        const message = formatResetBroadcast(item);
-        const delivered = await sendGroupMessage(groupId, message, item);
-        if (!delivered) {
-          log(`[agy-reset-watch] 群 ${groupId} 发送暂未成功，留待下次重试: ${item.title}`);
-          break;
+        let items = [];
+        try {
+          items = parseAihotResetEvents(body, src, { includeAnnounced: cfg.includeAnnounced !== false });
+        } catch (err) {
+          anyError = true;
+          const msg = err?.message ?? String(err);
+          srcState.lastCheckedAt = now;
+          srcState.lastError = msg.slice(0, 200);
+          results[src.key] = { ok: false, error: srcState.lastError };
+          const lastAt = lastErrLogAtBySource.get(src.key) || 0;
+          if (now - lastAt >= ERROR_LOG_THROTTLE_MS) {
+            lastErrLogAtBySource.set(src.key, now);
+            log(`[agy-reset-watch] 解析 ${src.label} 数据失败（静默跳过）: ${srcState.lastError}`);
+          }
+          continue;
         }
-        sent += 1;
-        state.seenGuids.push(item.guid);
-        if (item.pubMs > state.lastPubMs) state.lastPubMs = item.pubMs;
-        log(`[agy-reset-watch] 已向群 ${groupId} 播报重置公告：${item.title}`);
+
+        srcState.lastCheckedAt = now;
+        srcState.lastError = '';
+        if (!items.length) {
+          // 首次巡检为空列表（如仅确认模式下暂无记录）也必须建立空基线，避免后续第一条真实公告被当基线吞掉
+          if (!srcState.initializedAt) srcState.initializedAt = now;
+          results[src.key] = { ok: true, items: 0, sent: 0 };
+          continue;
+        }
+
+        // 每个源首次初始化：仅登记历史基线，绝不把旧记录刷给群或私聊
+        if (!srcState.initializedAt) {
+          srcState.initializedAt = now;
+          srcState.baselineIds = items.slice(0, MAX_SEEN_IDS).reverse().map((it) => it.id);
+          results[src.key] = { ok: true, baseline: true, items: items.length, sent: 0 };
+          log(`[agy-reset-watch] ${src.label} 首次基线就绪：已收录 ${items.length} 条记录（${cfg.includeAnnounced !== false ? '含预告+确认' : '仅确认'}），最新「${items[0].title}」`);
+          continue;
+        }
+
+        pruneSeenTargetMap(srcState, now);
+        const baselineSet = new Set(srcState.baselineIds);
+        const seenTargetSet = new Set(Object.keys(srcState.seenTargetMap));
+        let srcSent = 0;
+
+        for (const target of targets) {
+          if (target.kind === 'group' && isMuted(target.id)) {
+            continue;
+          }
+          const freshItems = items
+            .filter((it) => {
+              if (baselineSet.has(it.id)) return false;
+              if (seenTargetSet.has(`${it.id}|${target.key}`)) return false;
+              if (srcState.suppressThroughMs > 0 && it.eventMs > 0 && it.eventMs <= srcState.suppressThroughMs) return false;
+              if (it.eventMs > 0 && it.eventMs <= srcState.initializedAt) return false;
+              if (it.eventMs > 0 && now - it.eventMs > STALE_ITEM_MAX_AGE_MS) return false;
+              return true;
+            })
+            .slice(0, MAX_PER_SOURCE_PER_TARGET)
+            .reverse();
+
+          for (const item of freshItems) {
+            const message = formatResetBroadcast(item);
+            let delivered = false;
+            try {
+              delivered = target.kind === 'group'
+                ? await sendGroupMessage(target.id, message, item)
+                : await sendPrivateMessage(target.id, message, item);
+            } catch (err) {
+              log(`[agy-reset-watch] ${target.key} 发送异常（留待下次重试）: ${err?.message ?? err}`);
+              delivered = false;
+            }
+            if (!delivered) {
+              log(`[agy-reset-watch] ${target.key} 发送暂未成功，留待下次重试: ${src.label} · ${item.title}`);
+              break;
+            }
+            srcSent += 1;
+            totalSent += 1;
+            const seenKey = `${item.id}|${target.key}`;
+            srcState.seenTargetMap[seenKey] = now;
+            srcState.seenTargetKeys.push(seenKey);
+            seenTargetSet.add(seenKey);
+            log(`[agy-reset-watch] 已向 ${target.key} 播报 ${src.label} 重置：${item.title}`);
+          }
+        }
+        results[src.key] = { ok: true, sent: srcSent };
       }
+
       saveState();
-      return { ok: true, sent };
+      return { ok: !anyError || totalSent > 0, sent: totalSent, sources: results };
     } finally {
       checking = false;
     }
@@ -369,8 +642,11 @@ export function createAgyResetWatch({
       void checkOnce();
     }, intervalMs);
     timer.unref?.();
-    if (cfg.enabled && cfg.groupId) {
-      log(`[agy-reset-watch] 已启用：每 ${Math.round(intervalMs / 60_000)} 分钟检查一次全员额度重置公告 → 群 ${cfg.groupId}`);
+    const targets = resolveTargets(cfg);
+    const activeSources = resolveActiveSources(cfg);
+    if (cfg.enabled && targets.length && activeSources.length) {
+      const srcLabels = activeSources.map((s) => s.label).join('+');
+      log(`[agy-reset-watch] 已启用（AIHOT · ${srcLabels}）：每 ${Math.round(intervalMs / 60_000)} 分钟巡检 → ${targets.map((t) => t.key).join(', ')}`);
     }
   }
 
@@ -379,5 +655,10 @@ export function createAgyResetWatch({
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  return { start, stop, checkOnce, getState: () => ({ ...state, seenGuids: [...state.seenGuids] }) };
+  return {
+    start,
+    stop,
+    checkOnce,
+    getState: () => JSON.parse(JSON.stringify(state))
+  };
 }

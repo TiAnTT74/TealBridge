@@ -23,6 +23,8 @@ WebView2Loader.dll
 roles/backup/
 
 # Backups, temp files and archives
+.install-meta.json
+backups/
 *.log
 *.bak
 *.bak-*

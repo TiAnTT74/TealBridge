@@ -1,6 +1,6 @@
 // src/mind/index.js
 // 哈基米心智中枢调度器 (Mind Orchestrator)
-// 统一管理：情绪动力学、生命节律、群友关系网、人设申请与账本（精简版：已移除随笔/心声/念想；desktop-eye.js 与 wishes.js 保留文件但默认关闭，wishes 仅承载 personaDrafts 人设草稿）
+// 统一管理：情绪动力学、生命节律、群友关系网、人设申请与账本（已清理退役桌面眼/桌宠出口，wishes 仅承载 personaDrafts 人设草稿）
 
 import path from 'node:path';
 import { MoodEngine } from './mood.js';
@@ -9,7 +9,6 @@ import { SocialEngine } from './social.js';
 import { WishesEngine } from './wishes.js';
 import { IntentsEngine } from './intents.js';
 import { Ledger } from './ledger.js';
-import { DesktopEye } from './desktop-eye.js';
 import { MoodTagsEngine } from './mood-tags.js';
 import { BookmarksEngine, SolitudeNotebook } from './solitude.js';
 import { CultureEngine } from './culture.js';
@@ -40,21 +39,6 @@ export class MindOrchestrator {
     });
     this.favorNegativeEnabled = options.favorNegativeEnabled !== false;
     this.cultureEnabled = options.cultureEnabled !== false;
-
-    // 桌面眼已在 2026-11-23 下线精简：默认不再启用，仅显式 desktopEyeEnabled===true 时才构造
-    this.desktopEye = options.desktopEyeEnabled === true
-      ? new DesktopEye({
-          enabled: true,
-          logDir: options.petLogDir,
-          onlineWindowMin: options.desktopOnlineWindowMin,
-          speechWindowMin: options.desktopSpeechWindowMin,
-          stateFile: path.join(this.dataDir, 'desktop-eye.json'),
-          log: options.log
-        })
-      : null;
-
-    // 心情出口已停用（桌宠已移除，不再定时写 data/pet-mood.json）
-    this.moodOutbox = null;
 
     // 书签 + 物理隔离秘密本（白天独白/心声已在精简分发包中移除）
     this.bookmarks = new BookmarksEngine({ dataDir: this.dataDir });
@@ -114,23 +98,6 @@ export class MindOrchestrator {
       },
       intents: this.intents.getIntents(),
       pendingIntentsCount: this.intents.getPendingIntents().length,
-      // 桌面眼：默认已下线
-      desktop: (() => {
-        try {
-          if (!this.desktopEye) return { phase: 'disabled', running: false, forcedRoom: false };
-          const st = this.desktopEye.getStatus();
-          return {
-            phase: st.phase,
-            running: st.running,
-            forcedRoom: st.forcedRoom,
-            lastLookAt: st.lastLook?.at || null,
-            lastLookProcess: st.lastLook?.process || '',
-            lastLookText: st.lastLook ? DesktopEye.summarizeLook(st.lastLook) : ''
-          };
-        } catch {
-          return { phase: 'unknown', running: false, forcedRoom: false };
-        }
-      })(),
       bridgeFile: this.bridgeFileConnected === true,
       bookmarksActive: this.bookmarks.list().length,
       cultureActiveCount: this.culture.list().length,
@@ -175,14 +142,6 @@ export class MindOrchestrator {
       const tagsLine = this.moodTags?.renderLine();
       if (tagsLine) blocks.push(tagsLine);
     } catch {}
-
-    // 1.5 桌面眼（默认已下线，仅显式开启时才注入）
-    if (this.desktopEye?.enabled) {
-      try {
-        const desktopLine = this.desktopEye.renderPromptLine();
-        if (desktopLine) blocks.push(desktopLine);
-      } catch {}
-    }
 
     // 2. 面对当前人的相处注意与画像 (群聊时注入)
     if (!chatKey.startsWith('private:')) {

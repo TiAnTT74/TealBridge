@@ -23,6 +23,7 @@
 // - Bing 走 safe-fetch（SSRF 防护 + 多地址故障切换）。
 import fs from 'node:fs';
 import os from 'node:os';
+import { readConfigDecryptedSync, isDpapiCiphertext, dpapiUnprotectString } from './ops/dpapi-secrets.js';
 import path from 'node:path';
 import https from 'node:https';
 import { URL } from 'node:url';
@@ -58,13 +59,9 @@ function num(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-/** 读取 config.json 里的 webSearch 段（不存在就用默认值）。 */
+/** 读取 config.json 里的 webSearch 段（不存在就用默认值；自动透明解密 DPAPI 字段）。 */
 export function loadSearchConfig(root) {
-  let file = {};
-  try {
-    const text = fs.readFileSync(path.join(root, 'config.json'), 'utf8');
-    file = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-  } catch {}
+  const file = readConfigDecryptedSync(path.join(root, 'config.json'));
   const raw = file?.webSearch && typeof file.webSearch === 'object' && !Array.isArray(file.webSearch) ? file.webSearch : {};
   const provider = raw.provider === 'deepseek' || raw.provider === 'bing' || raw.provider === 'serper' ? raw.provider : 'auto';
   return {
@@ -103,15 +100,27 @@ export function readDshCredential(ref) {
   }
 }
 
-/** 解析搜索用的 DeepSeek key；返回 { key, source } —— key 只在这里出现，不落日志。 */
+function unwrapKeySafely(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (!isDpapiCiphertext(s)) return s;
+  try {
+    const plain = dpapiUnprotectString(s).trim();
+    return isDpapiCiphertext(plain) ? '' : plain;
+  } catch {
+    return '';
+  }
+}
+
+/** 解析搜索用的 DeepSeek key；返回 { key, source } —— key 只在这里出现，不落日志，绝不将 dpapi 密文发往外网。 */
 export function resolveSearchApiKey(config) {
-  const literal = String(config?.apiKey ?? '').trim();
+  const literal = unwrapKeySafely(config?.apiKey);
   if (literal) return { key: literal, source: 'config' };
   const envName = String(config?.apiKeyEnv || DEFAULT_API_KEY_ENV);
   const fromEnv = String(process.env[envName] ?? '').trim();
-  if (fromEnv) return { key: fromEnv, source: 'env' };
+  if (fromEnv && !isDpapiCiphertext(fromEnv)) return { key: fromEnv, source: 'env' };
   const fromDsh = readDshCredential(envName);
-  if (fromDsh) return { key: fromDsh, source: 'dsh-credentials' };
+  if (fromDsh && !isDpapiCiphertext(fromDsh)) return { key: fromDsh, source: 'dsh-credentials' };
   return { key: '', source: 'none' };
 }
 
@@ -604,7 +613,7 @@ export async function bingSearch(query, config = defaultConfig) {
  * 返回结构与 bingSearch 对齐：{title, url, snippet}。
  */
 export async function serperSearch(query, config = defaultConfig) {
-  const key = String(config.serperApiKey ?? '').trim();
+  const key = unwrapKeySafely(config?.serperApiKey);
   if (!key) {
     const err = new Error('未配置 serperApiKey');
     err.code = 'NO_SERPER_KEY';

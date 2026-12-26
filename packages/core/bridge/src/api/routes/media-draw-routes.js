@@ -4,6 +4,7 @@
 import { recordDeletedStickerRef } from '../../sticker-lib.js';
 import { pathToFileURL } from 'node:url';
 import { CORE_ROOT } from '../../runtime-paths.js';
+import { maskSecretValue, writeConfigPreservingDpapi } from '../../ops/dpapi-secrets.js';
 
 export function registerMediaDrawRoutes(add, deps) {
   const { antigravityCli, botPermissions, log, geminiClient, cfg, fs, path, ROOT, CODE_ROOT, socialV2, api, STATE_DIR, atomicWriteJson, readConfigObject, isSingDaemonAlive, SING_DAEMON_PORT, SING_DAEMON_PYTHON, probeSingDaemonIdentity, startSingDaemon, stopSingDaemon, allowed, modeAllowed, bot, text, getSocialV2State, appendActivity, saveSocialV2State, agentTokenOk, v2SessionAllowed, v2ToolEnabled, syncStickerLibrary, stickerEnabled, voiceCfg, localDrawService, shouldBlockSilentReply, scheduleReplyCheckV2, resolveReplyTargetV2, sendStickerV2, getStickerImageData, safeFetchBuffer, MAX_MEDIA_BYTES, acceptImageBuffer, mimeFromBuffer, mimeFromUrl, toModelMedia, applyStickerNoteV2, setStickerRemarkV2, DEFAULT_TTS_CONFIG, PRESET_VOICES, synthesizeSpeech, sendVoiceV2, voiceBudgetCheck, voiceBudgetCommit, recordVoiceSentV2, ensureSingDaemonReady, singSong, saveNeteaseCookie, getNeteaseCookie, resolveVoicePathForV2, inspectAudio, describeAudio, sendVoiceForV2, truncateText, collectStickerV2, formatStickerList, syncWhaleMemesSafe, image, jimengService, flowService, loadStickerStore, STICKER_FILE, saveStickerStoreSafe, fetchMediaData, enhanceDrawPromptDetailed, resolveRefImageFromMessage, detectExternalCharacter, fetchCharacterArt, drawJobs, getCharacterLora, findMessageMedia, queued, scheduleWakeV2, interruptActiveWaitV2, parseTargetKey, resolveVoicePathForOperator, resolveAudioProcessing, verifyVoiceMessageSent, listAudioFiles, analyzeStickerImage, resolveStickerRetagTarget, fetchModelCatalog, withTimeout, unwrap, openAiCompat } = deps;
@@ -240,8 +241,7 @@ export function registerMediaDrawRoutes(add, deps) {
           {
             const body = await readBody();
             const configFile = path.join(ROOT, 'config.json');
-            const file = readConfigObject(configFile);
-            const current = file.tts ?? cfg.tts ?? DEFAULT_TTS_CONFIG;
+            const current = cfg.tts ?? DEFAULT_TTS_CONFIG;
             const merged = { ...current, ...body };
             if (body.openai?.apiKey && body.openai.apiKey.includes('****')) {
               merged.openai = { ...(merged.openai ?? {}), apiKey: current.openai?.apiKey || '' };
@@ -249,8 +249,9 @@ export function registerMediaDrawRoutes(add, deps) {
             if (body.customRaw?.apiKey && body.customRaw.apiKey.includes('****')) {
               merged.customRaw = { ...(merged.customRaw ?? {}), apiKey: current.customRaw?.apiKey || '' };
             }
-            file.tts = merged;
-            atomicWriteJson(configFile, file);
+            writeConfigPreservingDpapi(configFile, (disk) => {
+              disk.tts = JSON.parse(JSON.stringify(merged));
+            });
             cfg.tts = merged;
             log('[tts] 控制台更新了 TTS 语音合成配置');
             sendJson({ ok: true, message: 'TTS 配置已保存' });
@@ -1018,22 +1019,29 @@ export function registerMediaDrawRoutes(add, deps) {
   add({ method: 'GET', path: '/api/jimeng', desc: '',
         handler: async ({ req, res, url, sendJson, readBody }) => {
           {
+            const cur = cfg.jimeng || {
+              enabled: true,
+              ak: '',
+              sk: '',
+              endpoint: 'https://jimeng.jianying.com',
+              imageModel: 'Seedream 4.6',
+              imageRatio: '智能比例',
+              characterSubject: '哈基米-默认形象',
+              videoModel: '即梦 Seedance 2.5',
+              permission: {
+                image: 'all',
+                video: 'ownerOnly',
+                dailyLimitPerUser: 3
+              }
+            };
             sendJson({
               ok: true,
-              config: cfg.jimeng || {
-                enabled: true,
-                ak: '',
-                sk: '',
-                endpoint: 'https://jimeng.jianying.com',
-                imageModel: 'Seedream 4.6',
-                imageRatio: '智能比例',
-                characterSubject: '哈基米-默认形象',
-                videoModel: '即梦 Seedance 2.5',
-                permission: {
-                  image: 'all',
-                  video: 'ownerOnly',
-                  dailyLimitPerUser: 3
-                }
+              config: {
+                ...cur,
+                ak: maskSecretValue(cur.ak),
+                sk: maskSecretValue(cur.sk),
+                hasAk: Boolean(String(cur.ak || '').trim()),
+                hasSk: Boolean(String(cur.sk || '').trim()),
               }
             });
             return;
@@ -1045,12 +1053,16 @@ export function registerMediaDrawRoutes(add, deps) {
           {
             const body = await readBody();
             const configFile = path.join(ROOT, 'config.json');
-            const file = readConfigObject(configFile);
+            const prev = cfg.jimeng || {};
+            const rawAk = String(body.ak ?? '').trim();
+            const rawSk = String(body.sk ?? '').trim();
+            const resolvedAk = body.clearCredentials === true ? '' : ((!rawAk || rawAk.includes('****')) ? String(prev.ak || '') : rawAk);
+            const resolvedSk = body.clearCredentials === true ? '' : ((!rawSk || rawSk.includes('****')) ? String(prev.sk || '') : rawSk);
 
             const updated = {
               enabled: body.enabled !== false,
-              ak: String(body.ak ?? '').trim(),
-              sk: String(body.sk ?? '').trim(),
+              ak: resolvedAk,
+              sk: resolvedSk,
               endpoint: String(body.endpoint || 'https://jimeng.jianying.com').replace(/\/+$/, ''),
               imageModel: String(body.imageModel || 'Seedream 4.6'),
               imageRatio: String(body.imageRatio || '智能比例'),
@@ -1064,12 +1076,22 @@ export function registerMediaDrawRoutes(add, deps) {
             };
 
             cfg.jimeng = updated;
-            file.jimeng = updated;
-            atomicWriteJson(configFile, file);
+            writeConfigPreservingDpapi(configFile, (disk) => {
+              disk.jimeng = updated;
+            });
             jimengService.updateConfig(updated);
 
             log(`[jimeng] 控制台已更新即梦 AI 配置：生图 [${updated.imageModel}]，视频 [${updated.videoModel}]`);
-            sendJson({ ok: true, config: updated });
+            sendJson({
+              ok: true,
+              config: {
+                ...updated,
+                ak: maskSecretValue(updated.ak),
+                sk: maskSecretValue(updated.sk),
+                hasAk: Boolean(updated.ak),
+                hasSk: Boolean(updated.sk),
+              }
+            });
             return;
           }
         } });

@@ -17,8 +17,10 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..');
 const BRANCH_ROOT = fs.existsSync(path.join(REPO_ROOT, 'packages', 'core')) ? REPO_ROOT : path.resolve(__dirname, '..', '..');
 const WITH_HISTORY = process.argv.includes('--history');
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'tmp']);
-const TEXT_EXT_RE = /\.(m?js|cjs|json|ya?ml|md|txt|ps1|bat|cmd|sh|py|toml|ini|conf|html|css|cs|ts)$/i;
+const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'tmp', 'backups']);
+const TEXT_EXT_RE = /\.(m?js|cjs|json|ya?ml|md|txt|ps1|bat|cmd|sh|py|toml|ini|conf|html|css|cs|ts|vbs)$/i;
+const EXTRA_TEXT_FILENAMES = new Set(['.gitignore', '.npmrc', '.gitattributes']);
+const SELF_RULE_FILES = new Set(['privacy-words.txt', '.privacy-hashes.local.json']);
 const FORBIDDEN_FILENAMES = new Set([
   'config.json',
   'settings.json',
@@ -85,6 +87,8 @@ if (process.env.TEALBRIDGE_PRIVACY_WORDS) {
 const SECRET_RE = /(?:sk-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{30,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----)/;
 const PRIVATE_EMAIL_RE = /\b(?!10001000\d)[1-9]\d{5,10}@qq\.com\b/i;
 const USER_PATH_RE = /(?:[A-Z]:[\\\/]+Users[\\\/]+|\/(?:Users|home)\/)(?!(?:<|用户名|username|yourname|your_user|user|admin|default|public|demo|alice|bob|secret|example|test|runner)[>\\\/\s"'])(?!12345)[A-Za-z0-9_.-]{2,}/i;
+const WORKTREE_LOCAL_FILE_URI_RE = /file:\/\/\/[A-Za-z]:\//i;
+const WORKTREE_LOCAL_WORKSPACE_RE = /[A-Za-z]:[\\\/]+(?:TianQing|Ai\s+Work)(?:[\\\/]|$)/i;
 const FORBIDDEN_SDK_RE = new RegExp('@snowluma' + '/(sdk|mcp)|patch-snowluma' + '-sdk\\.mjs', 'i');
 
 function matchLocalHashes(token) {
@@ -143,11 +147,12 @@ function walk(dir) {
       continue;
     }
     if (!entry.isFile()) continue;
+    if (SELF_RULE_FILES.has(entry.name)) continue;
     if (FORBIDDEN_FILENAMES.has(entry.name) || FORBIDDEN_EXT_RE.test(entry.name) || /\.bak-/i.test(entry.name)) {
       findings.push(`[forbidden-file] ${rel}`);
       continue;
     }
-    if (!TEXT_EXT_RE.test(entry.name)) continue;
+    if (!TEXT_EXT_RE.test(entry.name) && !EXTRA_TEXT_FILENAMES.has(entry.name)) continue;
     let raw;
     try {
       raw = fs.readFileSync(full, 'utf8');
@@ -155,18 +160,22 @@ function walk(dir) {
       continue;
     }
     const lines = raw.split(/\r?\n/);
+    const isSelfScanner = /privacy-scan\.mjs$/i.test(rel);
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
-      if (matchPrivateToken(line)) {
-        findings.push(`[private-hit] ${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
+      if (!isSelfScanner && matchPrivateToken(line)) {
+        findings.push(`[private-hit] ${rel}:${i + 1} (redacted)`);
       }
-      if (SECRET_RE.test(line)) {
-        findings.push(`[secret-hit] ${rel}:${i + 1}`);
+      if (!isSelfScanner && (WORKTREE_LOCAL_FILE_URI_RE.test(line) || WORKTREE_LOCAL_WORKSPACE_RE.test(line))) {
+        findings.push(`[local-path-hit] ${rel}:${i + 1} (redacted)`);
+      }
+      if (!isSelfScanner && SECRET_RE.test(line)) {
+        findings.push(`[secret-hit] ${rel}:${i + 1} (redacted)`);
       }
       // Check active code/config files for forbidden proprietary SDK usage (allow historical mention in NOTICE/README/docs)
       if (!/^(?:NOTICE|README|AGENTS|SECURITY)\.md$|docs[\\/]/i.test(rel) && !/dual-dsh-agy/i.test(rel)) {
         if (FORBIDDEN_SDK_RE.test(line)) {
-          findings.push(`[proprietary-sdk] ${rel}:${i + 1}: ${line.trim().slice(0, 100)}`);
+          findings.push(`[proprietary-sdk] ${rel}:${i + 1}`);
         }
       }
     }
@@ -194,6 +203,9 @@ if (WITH_HISTORY) {
       });
       let currentCommit = 'unknown';
       let currentFile = '';
+      // 历史预发布提交中已公开的旧文档相对链接遗留（不重写公开主分支历史以避免破坏老用户 git pull），透明记为 warning；任何新提交命中本机路径仍直接判 FAIL
+      const LEGACY_LOCAL_PATH_COMMITS = new Set(['52cf75211218', 'a2293646509c']);
+      let legacyPathWarnings = 0;
       for (const line of logText.split(/\r?\n/)) {
         if (line.startsWith('commit ')) currentCommit = line.slice(7, 19);
         else if (line.startsWith('+++ b/')) currentFile = line.slice(6);
@@ -202,9 +214,16 @@ if (WITH_HISTORY) {
           const body = line.slice(1);
           if (matchPrivateToken(body)) findings.push(`[history-private-hit] ${currentCommit} ${currentFile}`);
           if (SECRET_RE.test(body)) findings.push(`[history-secret-hit] ${currentCommit} ${currentFile}`);
+          if (WORKTREE_LOCAL_FILE_URI_RE.test(body) || WORKTREE_LOCAL_WORKSPACE_RE.test(body)) {
+            if (LEGACY_LOCAL_PATH_COMMITS.has(currentCommit)) {
+              legacyPathWarnings += 1;
+            } else {
+              findings.push(`[history-local-path-hit] ${currentCommit} ${currentFile}`);
+            }
+          }
         }
       }
-      historyNote = ` (history scanned: ${commitCount} commits)`;
+      historyNote = ` (history scanned: ${commitCount} commits${legacyPathWarnings > 0 ? `, legacy pre-V2 doc-link warnings: ${legacyPathWarnings}` : ''})`;
     }
   }
 }

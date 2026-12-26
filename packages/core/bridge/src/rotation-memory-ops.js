@@ -674,27 +674,29 @@ export function createRotationMemoryOps({
                 saveSocialV2State();
                 log(`[diary] 从当天私聊提取主人事实 ${added} 条（现共 ${st.ownerFacts.length} 条）`);
               }
-              // 日记摘要沉淀（<=220字纯摘要 + 正确挂载到 recordDate），避免把完整 Markdown 当成金句压检索
-              if (res?.content) {
-                try {
-                  const recDate = res.recordDate || res.date;
-                  const recTs = new Date(`${recDate}T22:00:00`).getTime() || Date.now();
-                  const dayText = String(res.content)
-                    .replace(/^#.*$/gm, '')
-                    .replace(/###\s*[^\n]+/g, '')
-                    .replace(/\s+/g, ' ')
-                    .trim()
-                    .slice(0, 220);
-                  if (dayText) {
-                    const written = await hybridMemory.addMemories([{
-                      key: ownerKey, kind: 'gist', text: `（${recDate} 深夜日记摘要）${dayText}`,
-                      source: 'diary', importance: 2, privateOnly: 1, createdAt: recTs
-                    }]);
-                    if (written) log(`[diary] 当天日记摘要已沉淀为长期记忆（1 条，归属 ${recDate}）`);
-                  }
-                } catch (error) { log(`[diary] 日记沉淀失败：${error?.message ?? error}`); }
-              }
             }
+          }
+          // 日记摘要沉淀（<=220字纯摘要 + 正确挂载到 recordDate），避免把完整 Markdown 当成金句压检索。
+          // 独立于 res.ownerFacts 是否非空，否则没有新主人事实的日子整篇日记都会漏存进记忆库。
+          if (res?.ok && res?.content && cfg.ownerQQ) {
+            const ownerKey = `private:${cfg.ownerQQ}`;
+            try {
+              const recDate = res.recordDate || res.date;
+              const recTs = new Date(`${recDate}T22:00:00`).getTime() || Date.now();
+              const dayText = String(res.content)
+                .replace(/^#.*$/gm, '')
+                .replace(/###\s*[^\n]+/g, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .slice(0, 220);
+              if (dayText) {
+                const written = await hybridMemory.addMemories([{
+                  key: ownerKey, kind: 'gist', text: `（${recDate} 深夜日记摘要）${dayText}`,
+                  source: 'diary', importance: 2, privateOnly: 1, createdAt: recTs
+                }]);
+                if (written) log(`[diary] 当天日记摘要已沉淀为长期记忆（1 条，归属 ${recDate}）`);
+              }
+            } catch (error) { log(`[diary] 日记沉淀失败：${error?.message ?? error}`); }
           }
         } catch (error) {
           log(`⚠️ [diary] 日记自动生成失败（明晚 2 点重试）：${error?.message ?? error}`);
@@ -901,7 +903,7 @@ export function createRotationMemoryOps({
         log(`[memory] 模型明确说无内容（无 JSON），按空产出处理（${source}）`);
         return [];
       }
-      log(`⚠️ [memory] 提炼输出无 JSON（${source}，输出 ${text.length} 字符）：${text.slice(0, 120).replace(/\n/g, ' ')}`);
+      log(`⚠️ [memory] 提炼输出无 JSON（${source}，输出 ${text.length} 字符）`);
       return null;
     }
     const entries = parseDistillEntries(text, {
@@ -1095,7 +1097,10 @@ export function createRotationMemoryOps({
     if (String(retiredSessionId || '').startsWith('agy:')) {
       const agyCid = String(retiredSessionId).slice(4).trim();
       if (!/^[a-zA-Z0-9_-]{8,128}$/.test(agyCid)) return;
-      const agyFile = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', agyCid, '.system_generated', 'logs', 'transcript.jsonl');
+      const logsDir = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', agyCid, '.system_generated', 'logs');
+      const fullAgyFile = path.join(logsDir, 'transcript_full.jsonl');
+      const slimAgyFile = path.join(logsDir, 'transcript.jsonl');
+      const agyFile = fs.existsSync(fullAgyFile) ? fullAgyFile : slimAgyFile;
       if (!fs.existsSync(agyFile)) return;
       messages = extractConversationFromAgyTranscript(agyFile);
     } else {

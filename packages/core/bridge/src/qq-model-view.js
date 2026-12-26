@@ -119,7 +119,24 @@ export function compactModelMessage(message, opts = {}) {
   }
   if (Array.isArray(result.media)) {
     const canResolveByMessage = Number.isSafeInteger(message.seq) && message.seq > 0;
-    result.media = compactMedia(result.media, canResolveByMessage);
+    if (opts.foldHistoricalMedia === true && result.media.length > 0) {
+      const refId = result.messageId || (canResolveByMessage ? String(message.seq) : '');
+      const imgCount = result.media.filter((x) => {
+        const k = String(x?.kind || x?.type || '').toLowerCase();
+        return k === 'image' || k === 'sticker' || k === 'mface' || k === 'face' || !k;
+      }).length;
+      const label = imgCount === result.media.length
+        ? `历史附图 ${imgCount} 张`
+        : `历史媒体 ${result.media.length} 条（含图片 ${imgCount} 张）`;
+      const keyArg = opts.chatKey ? `key="${opts.chatKey}", ` : '';
+      delete result.media;
+      result.hasMedia = true;
+      result.mediaFolded = refId
+        ? `${label}已折叠省流；如需重看细节可调 qq_get_message_images(${keyArg}messageId="${refId}")`
+        : `${label}已折叠省流`;
+    } else {
+      result.media = compactMedia(result.media, canResolveByMessage);
+    }
   }
   return result;
 }
@@ -255,4 +272,116 @@ export function partitionUnreadForWake(unread, { staleCutoffMs, maxUnread = 30 }
   const stale = list.slice(0, Math.min(firstFreshIdx, cap));
   const fresh = list.slice(firstFreshIdx, firstFreshIdx + cap);
   return { fresh, stale };
+}
+
+/**
+ * 历史多模态消息数组图片折叠（OpenAI / 兼容多轮消息格式）：
+ * 保留最近 keepTurns 轮真实用户消息里的 image_url，更早的历史图折叠为文本指针。
+ */
+export function foldHistoricalImageParts(messages, { keepTurns = 0 } = {}) {
+  if (!Array.isArray(messages) || !messages.length) return { messages: Array.isArray(messages) ? messages : [], foldedCount: 0, hasActiveImages: false };
+  const userIndices = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    if (messages[i] && messages[i].role === 'user') userIndices.push(i);
+  }
+  const keepCount = Math.max(1, (Number(keepTurns) || 0) + 1);
+  const cutoffIdx = userIndices.length > keepCount ? userIndices[userIndices.length - keepCount] : -1;
+
+  let foldedCount = 0;
+  let hasActiveImages = false;
+  const out = messages.map((msg, idx) => {
+    if (!msg || !Array.isArray(msg.content)) return msg;
+    const isHistorical = idx < cutoffIdx;
+    let imgInThis = 0;
+    const newParts = [];
+    for (const part of msg.content) {
+      if (part && part.type === 'image_url') {
+        if (isHistorical) {
+          imgInThis += 1;
+          foldedCount += 1;
+        } else {
+          hasActiveImages = true;
+          newParts.push(part);
+        }
+      } else {
+        newParts.push(part);
+      }
+    }
+    if (imgInThis > 0) {
+      const midHint = msg.messageId ? `，若需重看细节可调 qq_get_message_images(messageId="${msg.messageId}")` : '';
+      newParts.push({ type: 'text', text: `（历史回合附图 ${imgInThis} 张已折叠省流${midHint}）` });
+      return { ...msg, content: newParts };
+    }
+    return msg;
+  });
+  return { messages: out, foldedCount, hasActiveImages };
+}
+
+/**
+ * S4 群聊席位目标推断：为单条群消息推断 `[发言人 → 目标]`（你 / 主人 / 某群友 / 全体 / 公域）。
+ */
+export function inferGroupTarget(msg, prevMsgs = [], { selfUserId = '', selfDisplayName = '', ownerQQ = '', ownerLabel = '主人' } = {}) {
+  if (!msg || typeof msg !== 'object') return '';
+  if (msg.isSelf) {
+    const raw = String(msg.plain || msg.text || '');
+    const atM = raw.match(/(?<![A-Za-z0-9._+-])@([^\s@]{1,24})/);
+    return atM ? atM[1] : '公域';
+  }
+  if (msg.atSelf === true || msg.quoteTargetIsSelf === true) return '你';
+  const raw = String(msg.plain || msg.text || '');
+  if (selfDisplayName && raw.includes(`@${selfDisplayName}`)) return '你';
+  if (/(?<![A-Za-z0-9._+-])@(?:全体成员|all)\b/i.test(raw)) return '全体';
+  const quoteM = raw.match(/^\[引用\s+([^:\]：]{1,24})/);
+  if (quoteM) {
+    const qTarget = quoteM[1].trim();
+    if (selfDisplayName && qTarget.includes(selfDisplayName)) return '你';
+    if (ownerQQ && qTarget === String(ownerQQ)) return ownerLabel;
+    return qTarget;
+  }
+  const atM = raw.match(/(?<![A-Za-z0-9._+-])@([^\s@]{1,24})/);
+  if (atM) {
+    const t = atM[1].trim();
+    if (selfUserId && t === String(selfUserId)) return '你';
+    if (ownerQQ && t === String(ownerQQ)) return ownerLabel;
+    return t;
+  }
+  const curTime = Number(msg.time || 0);
+  if (Array.isArray(prevMsgs) && prevMsgs.length > 0 && curTime > 0) {
+    const prev = prevMsgs[prevMsgs.length - 1];
+    if (prev && Number(prev.time || 0) > 0 && (curTime - Number(prev.time)) <= 45_000) {
+      if (prev.isSelf) return '你';
+      if (String(prev.userId || '') !== String(msg.userId || '')) {
+        return prev.isOwner ? ownerLabel : String(prev.sender || '群友').slice(0, 18);
+      }
+    }
+  }
+  return '公域';
+}
+
+export function annotateGroupTargets(rawTimeline = [], compactedList = [], ctx = {}) {
+  if (!Array.isArray(compactedList) || !compactedList.length) return '';
+  const bySeq = new Map();
+  const byMid = new Map();
+  for (let i = 0; i < rawTimeline.length; i += 1) {
+    const m = rawTimeline[i];
+    if (!m) continue;
+    if (Number.isSafeInteger(m.seq)) bySeq.set(m.seq, i);
+    if (m.messageId) byMid.set(String(m.messageId), i);
+  }
+  const pairs = [];
+  for (const item of compactedList) {
+    if (!item || typeof item !== 'object') continue;
+    let idx = -1;
+    if (Number.isSafeInteger(item.seq) && bySeq.has(item.seq)) idx = bySeq.get(item.seq);
+    else if (item.messageId && byMid.has(String(item.messageId))) idx = byMid.get(String(item.messageId));
+    const rawMsg = idx >= 0 ? rawTimeline[idx] : item;
+    const prevSlice = idx > 0 ? rawTimeline.slice(Math.max(0, idx - 3), idx) : [];
+    const target = inferGroupTarget(rawMsg, prevSlice, ctx);
+    if (target) {
+      item.to = target;
+      const who = rawMsg?.isSelf ? '你' : (rawMsg?.isOwner ? (ctx.ownerLabel || '主人') : String(rawMsg?.sender || item.sender || '群友').slice(0, 14));
+      pairs.push(`${who}→${target}`);
+    }
+  }
+  return pairs.length ? `席位指向：${pairs.slice(-5).join('；')}` : '';
 }

@@ -1,10 +1,30 @@
 // src/api/routes/system-routes.js
 // 系统状态、模式、角色、风格档案、白名单、DSH 模型与房间控制路由
-import { normalizeAntigravityCliConfig } from '../../antigravity-cli.js';
+import { readHoldMarker, writeHoldMarker, clearHoldMarker } from '../../ops/instance-lock.js';
+import { buildRedactedDiagnosticsZip, sanitizeActivityLogForDiag, sanitizeBridgeLogForDiag } from '../../ops/diagnostics-zip.js';
+import { saveContractBaseline, validateRoleWithBaseline } from '../../role-card.js';
+import {
+  getDpapiConfigStatus,
+  encryptConfigSecretsClone,
+  decryptConfigSecretsClone,
+  isDpapiCiphertext,
+  maskSecretValue,
+  writeConfigPreservingDpapi,
+} from '../../ops/dpapi-secrets.js';
 
 export function registerSystemRoutes(add, deps) {
-  const { creditLedger, openCodeGoLedger, antigravityCli, openAiCompat, log, tokenLedger, geminiClient, priceTable, cfg, fs, path, ROOT, CODE_ROOT, readRoleState, socialV2, snowlumaHealthSnapshot, readActivityTail, healthSnapshot, unwrap, api, normalizeModeInput, VALID_MODES, readJsonSafe, STATE_DIR, atomicWriteJson, cleanupSocialForModeChange, clearAllSocialV2Timers, drainAllPromptQueues, reconcileSessionPolicies, setupSleepTimerV2, scheduleProactiveCheckV2, sanitizeRoleName, writeRoleState, roleSummaries, ROLE_NAME_MAX, ROLE_CONTENT_MAX_BYTES, validateRoleName, roleFilePath, readRoleContent, roleWarnings, roleCharStats, roleSectionReport, applyRoleInjectLimit, readConfigObject, validateRoleContent, writeRoleContent, knownPresetName, PRESET_NAMES, readPresetPromptText, presetPromptWarnings, presetStatus, installedPresetYaml, renderPresetPromptYaml, backupPresetFile, atomicWriteText, presetSourceYaml, listPresetBackups, PRESET_BACKUP_DIR, extractPresetPrefix, presetPromptBlockers, upsertStyleProfile, saveStyleProfilesStore, styleWindows, queueSlangTask, runStyleExtraction, pending, normalizeOwnerQQ, REASONING_EFFORT_OPTIONS, withTimeout, fetchModelCatalog, modelCatalogErrorLogged, getCreditOverview, getModelListWithRates, REASONING_EFFORT_DEFAULT, normalizeReasoningEffort, manualDirCommand, hardenStateDirAcl, SENSITIVE_RE, allowed, modeAllowed, escapeCqText, redactKnownTokensOnly, bot, text, enterActive, leaveActive, social, flushSummaries, currentRoleHintV2, getSocialV2State, ensureSession, deliverPrompt, appendActivity, saveSocialV2State, sessionPromises, modelAppliedSessions, reverse, collectors, v2TurnStartAt, turnLeaseNoted, toolCallNames, pendingSendToolCalls, sendToolSucceededSessions, forgetAgentToken, seenForwardIds, saveState, pendingWakeKeys, wakeConfigUpdatedKeys, markReadCalledKeys, wakeConfigMissCount, localDrawService, roomService, mind, image, ACTIVITY_LOG, cancelPendingEntry, queued, queuedHintAt, drainPromptQueue, messageMediaStore, styleExtractionCooldowns, cancelSocialTimers, clearSocialV2Timers, DSH_CONTROL_TIMEOUT_MS, cancelAllSocialTimers, CONVERSATION_TOKENS, KNOWN_AGENT_TOKENS, releaseLock, syncSocialLoopTimer, STYLE_PROFILE_STATUS, runtimeOps, rotateSessionWithSummary, rotationState, blockGroupMemberAndSync, unblockGroupMemberAndSync, syncRecordsWithDenyMembers } = deps;
+  const { edition = 'agy', normalizeAntigravityCliConfig, creditLedger, openCodeGoLedger, antigravityCli, openAiCompat, log, tokenLedger, geminiClient, priceTable, cfg, fs, path, ROOT, CODE_ROOT, readRoleState, socialV2, snowlumaHealthSnapshot, readActivityTail, healthSnapshot, unwrap, api, normalizeModeInput, VALID_MODES, readJsonSafe, STATE_DIR, atomicWriteJson, cleanupSocialForModeChange, clearAllSocialV2Timers, drainAllPromptQueues, reconcileSessionPolicies, setupSleepTimerV2, scheduleProactiveCheckV2, sanitizeRoleName, writeRoleState, roleSummaries, ROLE_NAME_MAX, ROLE_CONTENT_MAX_BYTES, validateRoleName, roleFilePath, readRoleContent, roleWarnings, roleCharStats, roleSectionReport, applyRoleInjectLimit, readConfigObject, validateRoleContent, writeRoleContent, knownPresetName, PRESET_NAMES, readPresetPromptText, presetPromptWarnings, presetStatus, installedPresetYaml, renderPresetPromptYaml, backupPresetFile, atomicWriteText, presetSourceYaml, listPresetBackups, PRESET_BACKUP_DIR, extractPresetPrefix, presetPromptBlockers, upsertStyleProfile, saveStyleProfilesStore, styleWindows, queueSlangTask, runStyleExtraction, pending, normalizeOwnerQQ, REASONING_EFFORT_OPTIONS, withTimeout, fetchModelCatalog, modelCatalogErrorLogged, getCreditOverview, getModelListWithRates, REASONING_EFFORT_DEFAULT, normalizeReasoningEffort, manualDirCommand, hardenStateDirAcl, SENSITIVE_RE, allowed, modeAllowed, escapeCqText, redactKnownTokensOnly, bot, text, enterActive, leaveActive, social, flushSummaries, currentRoleHintV2, getSocialV2State, ensureSession, deliverPrompt, appendActivity, saveSocialV2State, sessionPromises, modelAppliedSessions, reverse, collectors, v2TurnStartAt, turnLeaseNoted, toolCallNames, pendingSendToolCalls, sendToolSucceededSessions, forgetAgentToken, seenForwardIds, saveState, pendingWakeKeys, wakeConfigUpdatedKeys, markReadCalledKeys, wakeConfigMissCount, localDrawService, roomService, mind, image, ACTIVITY_LOG, cancelPendingEntry, queued, queuedHintAt, drainPromptQueue, messageMediaStore, styleExtractionCooldowns, cancelSocialTimers, clearSocialV2Timers, DSH_CONTROL_TIMEOUT_MS, cancelAllSocialTimers, CONVERSATION_TOKENS, KNOWN_AGENT_TOKENS, releaseLock, syncSocialLoopTimer, STYLE_PROFILE_STATUS, runtimeOps, rotateSessionWithSummary, rotationState, blockGroupMemberAndSync, unblockGroupMemberAndSync, syncRecordsWithDenyMembers, instanceIdentity, HOLD_FILE, sendReceiptGuard } = deps;
+  const isDsh = edition === 'dsh';
+  const defaultDshProvider = isDsh ? 'workbuddy' : 'workbuddy-global';
+  const defaultDshModel = isDsh ? 'deepseek-v4.1-flash' : 'deepseek-v4.1-flash-sg';
   const CODE_DIR = CODE_ROOT || ROOT;
+  const rejectAgentOnly = (req, sendJson) => {
+    if (req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined) {
+      sendJson({ ok: false, error: '该接口仅控制台可用' }, 403);
+      return true;
+    }
+    return false;
+  };
 
   add({ method: 'GET', path: '/api/credits/summary', desc: 'WorkBuddy 积分汇总',
         handler: async ({ req, url, sendJson }) => {
@@ -78,15 +98,26 @@ export function registerSystemRoutes(add, deps) {
             }
             merged.roleCard = cleanRole;
           }
-          file.antigravityCli = merged;
-          atomicWriteJson(configFile, file);
+          writeConfigPreservingDpapi(configFile, (disk) => {
+            disk.antigravityCli = merged;
+          });
           cfg.antigravityCli = merged;
           antigravityCli.updateConfig(merged);
-          const dayNote = merged.persistentDaytimeEnabled
-            ? `白天${String(merged.persistentDaytimeStartHour).padStart(2, '0')}:00~${String(merged.persistentDaytimeEndHour).padStart(2, '0')}:00=${merged.persistentDaytimeIdleMinutes}m/夜间=${merged.persistentIdleMinutes}m`
-            : `闲置=${merged.persistentIdleMinutes}m`;
-          const broadcastNote = merged.resetBroadcastEnabled ? (merged.resetBroadcastGroupId || '自动首个白名单群') : '关';
-          log(`控制台：Antigravity CLI 配置已热更新（enabled=${merged.enabled}, 私聊=${merged.privateEnabled}, 群聊=${merged.groupEnabled}, 常驻=${merged.persistentEnabled ? dayNote : '关'}, 重置播报=${broadcastNote}, 模型=${merged.model}/${merged.effort}, 代理=${merged.proxyUrl || 'direct'}）`);
+          if (isDsh) {
+            log(`控制台：Antigravity CLI 配置已热更新（enabled=${merged.enabled}, 私聊=${merged.privateEnabled}, 群聊=${merged.groupEnabled}, 模型=${merged.model}/${merged.effort}, 代理=${merged.proxyUrl || 'direct'}）`);
+          } else {
+            const dayNote = merged.persistentDaytimeEnabled
+              ? `白天${String(merged.persistentDaytimeStartHour).padStart(2, '0')}:00~${String(merged.persistentDaytimeEndHour).padStart(2, '0')}:00=${merged.persistentDaytimeIdleMinutes}m/夜间=${merged.persistentIdleMinutes}m`
+              : `闲置=${merged.persistentIdleMinutes}m`;
+            const srcList = Array.isArray(merged.resetBroadcastSources) ? merged.resetBroadcastSources.join('+') : '';
+            const broadcastNote = merged.resetBroadcastEnabled
+              ? `[${srcList || '无平台'}]→${merged.resetBroadcastGroupId || '自动首个白名单群'}${merged.resetBroadcastPrivateEnabled !== false ? '+主人私聊' : ''}${merged.resetBroadcastIncludeAnnounced !== false ? '(含预告)' : '(仅确认)'}`
+              : '关';
+            const fbNote = merged.fallbackModelEnabled && merged.fallbackModel
+              ? `，AGY内部顶班=${merged.fallbackModel}/${merged.fallbackEffort}`
+              : '，AGY内部顶班=关';
+            log(`控制台：Antigravity CLI 配置已热更新（enabled=${merged.enabled}, 私聊=${merged.privateEnabled}, 群聊=${merged.groupEnabled}, 常驻=${merged.persistentEnabled ? dayNote : '关'}, 重置播报=${broadcastNote}, 模型=${merged.model}/${merged.effort}${fbNote}, 代理=${merged.proxyUrl || 'direct'}）`);
+          }
           sendJson({ ok: true, ...antigravityCli.getSummary() });
         } });
 
@@ -444,6 +475,7 @@ export function registerSystemRoutes(add, deps) {
             catch (error) { sendJson({ ok: false, error: error.message }, 400); return; }
             if (fs.existsSync(roleFilePath(name))) { sendJson({ ok: false, error: `人格「${name}」已存在` }, 400); return; }
             writeRoleContent(name, content);
+            try { saveContractBaseline(path.join(STATE_DIR, 'role-contract-baseline.json'), name, content); } catch {}
             log(`控制台：创建人格「${name}」（${content.length} 字符）`);
             sendJson({ ok: true, role: name, warnings: roleWarnings(content) });
             return;
@@ -458,8 +490,32 @@ export function registerSystemRoutes(add, deps) {
             try { name = validateRoleName(body.name); content = validateRoleContent(body.content); }
             catch (error) { sendJson({ ok: false, error: error.message }, 400); return; }
             if (!fs.existsSync(roleFilePath(name))) { sendJson({ ok: false, error: `人格「${name}」不存在` }, 404); return; }
+            const baselineFile = path.join(STATE_DIR, 'role-contract-baseline.json');
+            const isAgentCall = Boolean(req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined);
+            const confirmBaselineReset = body.confirmBaselineReset === true && !isAgentCall;
+            if (!confirmBaselineReset) {
+              const beforeText = readRoleContent(name);
+              const lockCheck = validateRoleWithBaseline({
+                baselineFile,
+                roleName: name,
+                beforeText,
+                afterText: content,
+              });
+              if (!lockCheck.ok) {
+                sendJson({
+                  ok: false,
+                  code: 'ROLE_LOCKED_SECTION_VIOLATION',
+                  violations: lockCheck.violations,
+                  error: `受锁人设安全红线段落不允许直接篡改（命中：${lockCheck.violations.join('、')}）；如需管理员主动重建基线请显式传入 confirmBaselineReset: true`,
+                }, 403);
+                return;
+              }
+            }
             writeRoleContent(name, content);
-            log(`控制台：更新人格「${name}」（${content.length} 字符）`);
+            if (confirmBaselineReset) {
+              try { saveContractBaseline(baselineFile, name, content); } catch {}
+            }
+            log(`控制台：更新人格「${name}」（${content.length} 字符${confirmBaselineReset ? '，已重建契约基线' : ''}）`);
             sendJson({ ok: true, role: name, chars: content.length, warnings: roleWarnings(content) });
             return;
           }
@@ -476,6 +532,7 @@ export function registerSystemRoutes(add, deps) {
             if (!fs.existsSync(roleFilePath(from))) { sendJson({ ok: false, error: `人格「${from}」不存在` }, 404); return; }
             if (fs.existsSync(roleFilePath(to))) { sendJson({ ok: false, error: `人格「${to}」已存在` }, 400); return; }
             fs.renameSync(roleFilePath(from), roleFilePath(to));
+            try { saveContractBaseline(path.join(STATE_DIR, 'role-contract-baseline.json'), to, readRoleContent(to)); } catch {}
             const rs = readRoleState();
             const switched = rs.role === from;
             if (switched) writeRoleState(to, rs.mode);
@@ -842,9 +899,9 @@ export function registerSystemRoutes(add, deps) {
   add({ method: 'GET', path: '/api/dsh/model', desc: '',
         handler: async ({ live, req, res, url, sendJson, readBody }) => {
           {
-            const provider = String(url.searchParams.get('provider') || cfg.dsh?.provider || 'workbuddy-global');
+            const provider = String(url.searchParams.get('provider') || cfg.dsh?.provider || defaultDshProvider);
             const isActiveProvider = provider === String(cfg.dsh?.provider || '');
-            let model = String(url.searchParams.get('model') || (isActiveProvider ? (cfg.dsh?.model || 'deepseek-v4.1-flash-sg') : '')).trim();
+            let model = String(url.searchParams.get('model') || (isActiveProvider ? (cfg.dsh?.model || defaultDshModel) : '')).trim();
             const region = provider.includes('global') ? 'global' : 'cn';
             let options = REASONING_EFFORT_OPTIONS.slice();
             let labels = {};
@@ -911,13 +968,21 @@ export function registerSystemRoutes(add, deps) {
               models = Array.isArray(rateModels) ? rateModels : [];
             }
 
-            const PROVIDER_LABELS = {
-              'dsh-magpie-connect': 'Magpie 网关（Antigravity 订阅）',
-              'workbuddy-global': 'WorkBuddy Global (国际版 · 专线推荐)',
-              workbuddy: 'WorkBuddy (国内版)',
-              'opencode-go': 'OpenCode Go（DSH 已接入 · 订阅额度）',
-              'deepseek-account': 'DeepSeek 官方账号'
-            };
+            const PROVIDER_LABELS = isDsh
+              ? {
+                  workbuddy: 'WorkBuddy (国内版)',
+                  'workbuddy-global': 'WorkBuddy Global (国际版)',
+                  'deepseek-account': 'DeepSeek 官方账号',
+                  'opencode-go': 'OpenCode Go',
+                  'dsh-magpie-connect': 'Magpie 网关（Antigravity 订阅）'
+                }
+              : {
+                  'dsh-magpie-connect': 'Magpie 网关（Antigravity 订阅）',
+                  'workbuddy-global': 'WorkBuddy Global (国际版 · 专线推荐)',
+                  workbuddy: 'WorkBuddy (国内版)',
+                  'opencode-go': 'OpenCode Go（DSH 已接入 · 订阅额度）',
+                  'deepseek-account': 'DeepSeek 官方账号'
+                };
             const routableSet = new Set(Array.isArray(catalog?.routableProviders) ? catalog.routableProviders.map(String) : []);
             const catalogGroups = Array.isArray(catalog?.groups) ? catalog.groups : [];
             const providers = [];
@@ -935,12 +1000,15 @@ export function registerSystemRoutes(add, deps) {
               });
             }
             if (!providers.length) {
-              for (const fb of [
-                { id: 'dsh-magpie-connect', name: 'Magpie 网关（Antigravity 订阅）' },
-                { id: 'workbuddy-global', name: 'WorkBuddy Global (国际版 · 专线推荐)' },
-                { id: 'workbuddy', name: 'WorkBuddy (国内版)' },
-                { id: 'opencode-go', name: 'OpenCode Go（DSH 已接入 · 订阅额度）' }
-              ]) {
+              const fallbackList = isDsh
+                ? [{ id: 'workbuddy', name: 'WorkBuddy (国内版)' }]
+                : [
+                    { id: 'dsh-magpie-connect', name: 'Magpie 网关（Antigravity 订阅）' },
+                    { id: 'workbuddy-global', name: 'WorkBuddy Global (国际版 · 专线推荐)' },
+                    { id: 'workbuddy', name: 'WorkBuddy (国内版)' },
+                    { id: 'opencode-go', name: 'OpenCode Go（DSH 已接入 · 订阅额度）' }
+                  ];
+              for (const fb of fallbackList) {
                 providers.push(fb);
                 seenProviders.add(fb.id);
               }
@@ -976,8 +1044,8 @@ export function registerSystemRoutes(add, deps) {
         handler: async ({ live, req, res, url, sendJson, readBody }) => {
           {
             const body = await readBody();
-            const nextProvider = typeof body.provider === 'string' && body.provider ? body.provider.trim() : (cfg.dsh?.provider || 'workbuddy-global');
-            const nextModel = typeof body.model === 'string' && body.model ? body.model.trim() : (cfg.dsh?.model || 'deepseek-v4.1-flash-sg');
+            const nextProvider = typeof body.provider === 'string' && body.provider ? body.provider.trim() : (cfg.dsh?.provider || defaultDshProvider);
+            const nextModel = typeof body.model === 'string' && body.model ? body.model.trim() : (cfg.dsh?.model || defaultDshModel);
             let effort = cfg.dsh?.reasoningEffort || REASONING_EFFORT_DEFAULT;
             if (body.reasoningEffort) {
               try { effort = normalizeReasoningEffort(body.reasoningEffort); }
@@ -1017,11 +1085,14 @@ export function registerSystemRoutes(add, deps) {
   add({ method: 'GET', path: '/api/gemini', desc: '',
         handler: async ({ req, res, url, sendJson, readBody }) => {
           {
+            const rawKey = String(cfg.gemini?.apiKey ?? '');
             sendJson({
               ok: true,
               gemini: {
                 ...(cfg.gemini ?? {}),
-                ...geminiClient.getStatus()
+                ...geminiClient.getStatus(),
+                apiKey: maskSecretValue(rawKey),
+                hasApiKey: Boolean(rawKey.trim()),
               }
             });
             return;
@@ -1033,22 +1104,37 @@ export function registerSystemRoutes(add, deps) {
           {
             const body = await readBody();
             const configFile = path.join(ROOT, 'config.json');
-            const file = readConfigObject(configFile);
-            const next = {
-              ...(file.gemini ?? {}),
-              ...body
+            const prevRuntimeKey = String(cfg.gemini?.apiKey ?? '').trim();
+            const incomingKey = body?.apiKey !== undefined ? String(body.apiKey).trim() : undefined;
+            const keepKey = body?.clearApiKey !== true
+              && (incomingKey === undefined || incomingKey === '' || incomingKey.includes('****'));
+            const resolvedRuntimeKey = body?.clearApiKey === true ? '' : (keepKey ? prevRuntimeKey : incomingKey);
+            const nextRuntime = {
+              ...(cfg.gemini ?? {}),
+              ...(body && typeof body === 'object' ? body : {}),
+              apiKey: resolvedRuntimeKey,
             };
-            if (typeof next.enabled === 'boolean') next.enabled = next.enabled;
-            if (next.apiKey !== undefined) next.apiKey = String(next.apiKey).trim();
-            if (next.proxyUrl !== undefined) next.proxyUrl = String(next.proxyUrl).trim();
-            if (next.model !== undefined) next.model = String(next.model).trim();
-            if (typeof next.autoAnalyzeIncoming === 'boolean') next.autoAnalyzeIncoming = next.autoAnalyzeIncoming;
-            file.gemini = next;
-            atomicWriteJson(configFile, file);
-            cfg.gemini = { ...(cfg.gemini ?? {}), ...next };
+            delete nextRuntime.clearApiKey;
+            delete nextRuntime.hasApiKey;
+            if (typeof nextRuntime.enabled === 'boolean') nextRuntime.enabled = nextRuntime.enabled;
+            if (nextRuntime.proxyUrl !== undefined) nextRuntime.proxyUrl = String(nextRuntime.proxyUrl).trim();
+            if (nextRuntime.model !== undefined) nextRuntime.model = String(nextRuntime.model).trim();
+            if (typeof nextRuntime.autoAnalyzeIncoming === 'boolean') nextRuntime.autoAnalyzeIncoming = nextRuntime.autoAnalyzeIncoming;
+            writeConfigPreservingDpapi(configFile, (disk) => {
+              disk.gemini = { ...(disk.gemini ?? {}), ...nextRuntime };
+            });
+            cfg.gemini = nextRuntime;
             geminiClient.updateConfig(cfg.gemini);
             log(`控制台：Gemini 视觉辅助配置已更新（enabled=${cfg.gemini.enabled}, model=${cfg.gemini.model}, proxy=${cfg.gemini.proxyUrl}）`);
-            sendJson({ ok: true, gemini: { ...cfg.gemini, ...geminiClient.getStatus() } });
+            sendJson({
+              ok: true,
+              gemini: {
+                ...cfg.gemini,
+                ...geminiClient.getStatus(),
+                apiKey: maskSecretValue(cfg.gemini.apiKey),
+                hasApiKey: Boolean(cfg.gemini.apiKey),
+              }
+            });
             return;
           }
         } });
@@ -1135,10 +1221,10 @@ export function registerSystemRoutes(add, deps) {
               return;
             }
             const configFile = path.join(ROOT, 'config.json');
-            const file = readConfigObject(configFile);
-            // 手动令牌写入 config.json（用户可见、可再改）；随机令牌写入 state/console-token 并清空 config 中的手动值。
-            file.consoleToken = generated ? '' : newToken;
-            atomicWriteJson(configFile, file);
+            // 手动令牌写入 config.json（若已开启 DPAPI 则自动加密落盘）；随机令牌写入 state/console-token 并清空 config 中的手动值。
+            writeConfigPreservingDpapi(configFile, (disk) => {
+              disk.consoleToken = generated ? '' : newToken;
+            });
             cfg.consoleToken = generated ? '' : newToken;
             atomicWriteText(path.join(STATE_DIR, 'console-token'), newToken);
             live.consoleToken = newToken;
@@ -1310,7 +1396,7 @@ export function registerSystemRoutes(add, deps) {
                   }
                   const isV2 = live.currentMode === 'reserved2';
                   const roleState = readRoleState();
-                  const roleHint = currentRoleHintV2();
+                  const roleHint = currentRoleHintV2('', { isGroup: kind === 'group', chatKey: key });
             const roleLine = roleHint ? `${roleHint}\n\n` : (roleState.role ? `【当前角色】${roleState.role}\n\n` : '');
                   // 二代必须带会话令牌，否则 AI 调用任何 MCP 状态/发送工具都会被拒。
                   let tokenLine = '';
@@ -1409,7 +1495,7 @@ export function registerSystemRoutes(add, deps) {
           }
           const isV2 = live.currentMode === 'reserved2';
           const roleState = readRoleState();
-          const roleHint = currentRoleHintV2();
+          const roleHint = currentRoleHintV2('', { isGroup: kind === 'group', chatKey: key });
           const roleLine = roleHint ? `${roleHint}\n\n` : (roleState.role ? `【当前角色】${roleState.role}\n\n` : '');
           let tokenLine = '';
           if (isV2) {
@@ -1471,60 +1557,6 @@ export function registerSystemRoutes(add, deps) {
                 generatedAt: meta?.generatedAt || null,
                 comfyRunning: await localDrawService.isAlive()
               });
-            } catch (err) {
-              sendJson({ ok: false, error: err.message || String(err) }, 500);
-            }
-            return;
-          }
-        } });
-
-  add({ method: 'GET', path: '/api/desktop', desc: '',
-        handler: async ({ req, res, url, sendJson, readBody }) => {
-          {
-            if (runtimeOps?.privacyLock?.rejectIfLocked(sendJson)) return;
-            try {
-              if (!mind.desktopEye) {
-                sendJson({ ok: true, disabled: true, phase: 'disabled', running: false, forcedRoom: false, quietMs: null, lastLook: null });
-                return;
-              }
-              const st = mind.desktopEye.getStatus();
-              sendJson({
-                ok: true,
-                phase: st.phase,
-                running: st.running,
-                forcedRoom: st.forcedRoom,
-                quietMs: st.quietMs ?? null,
-                lastLook: st.lastLook ? {
-                  at: st.lastLook.at,
-                  process: st.lastLook.process,
-                  activity: st.lastLook.activity,
-                  text: st.lastLook.raw || st.lastLook.reply || ''
-                } : null
-              });
-            } catch (err) {
-              sendJson({ ok: false, error: err.message || String(err) }, 500);
-            }
-            return;
-          }
-        } });
-
-  add({ method: 'POST', path: '/api/desktop/room', desc: '',
-        handler: async ({ req, res, url, sendJson, readBody }) => {
-          {
-            try {
-              const body = await readBody();
-              if (!mind.desktopEye) {
-                sendJson({ ok: false, error: '桌面眼已下线停用' }, 410);
-                return;
-              }
-              if (body && body.cancel === true) {
-                mind.desktopEye.clearForceRoom();
-                sendJson({ ok: true, canceled: true });
-              } else {
-                const until = mind.desktopEye.forceRoom(Number(body?.minutes) || 30);
-                log(`[desktop] 手动回房间压制至 ${new Date(until).toLocaleString('zh-CN', { hour12: false })}`);
-                sendJson({ ok: true, until });
-              }
             } catch (err) {
               sendJson({ ok: false, error: err.message || String(err) }, 500);
             }
@@ -1768,21 +1800,53 @@ export function registerSystemRoutes(add, deps) {
           sendJson({ ok: true, removed });
         } });
 
-  // ── A8：工程可观测与排障护栏（/admin/drain、注入账单、工具健康、HTTP 423 隐私锁）──
+  // ── 运维铁三角：Ed25519 实例验身 + 停机并保持排空 + 脱敏诊断 ZIP + DPAPI 保险箱 ──
+  add({ method: 'GET', path: '/api/admin/instance', desc: 'Ed25519 挑战-响应实例验身',
+        handler: async ({ req, url, sendJson }) => {
+          if (rejectAgentOnly(req, sendJson)) return;
+          if (!instanceIdentity) { sendJson({ ok: false, error: '实例身份未初始化' }, 503); return; }
+          const challenge = String(url.searchParams.get('challenge') || '').trim().slice(0, 128);
+          const signed = instanceIdentity.signChallenge(challenge);
+          sendJson({ ok: true, ...signed, holdMarker: HOLD_FILE ? readHoldMarker(HOLD_FILE) : null });
+        } });
+
   async function handleDrain({ req, sendJson, readBody }) {
-    if (req.headers['x-agent-call'] !== undefined) {
-      sendJson({ ok: false, error: '排空操作只能由控制台/运维脚本触发' }, 403);
-      return;
-    }
+    if (rejectAgentOnly(req, sendJson)) return;
     if (req.method === 'GET') {
-      sendJson({ ok: true, ...runtimeOps.drainController.status(), activeTurns: collectors?.size || 0 });
+      sendJson({
+        ok: true,
+        ...runtimeOps.drainController.status(),
+        activeTurns: collectors?.size || 0,
+        instanceId: instanceIdentity?.instanceId || '',
+        holdMarker: HOLD_FILE ? readHoldMarker(HOLD_FILE) : null,
+        sendReceipts: sendReceiptGuard ? sendReceiptGuard.snapshot() : null,
+      });
       return;
     }
     const body = await readBody().catch(() => ({}));
+    if (body.clearHold === true && HOLD_FILE) {
+      const cleared = clearHoldMarker(HOLD_FILE, { by: String(body.by || 'console'), force: body.force === true });
+      sendJson({ ok: true, ...cleared });
+      return;
+    }
+    if (body.expectedInstanceId && instanceIdentity?.instanceId && String(body.expectedInstanceId) !== instanceIdentity.instanceId) {
+      sendJson({ ok: false, error: `实例标识不匹配（期望 ${body.expectedInstanceId}，当前 ${instanceIdentity.instanceId}）` }, 409);
+      return;
+    }
     const noExit = body.noExit === true;
+    const hold = body.hold === true;
+    let holdMarker = null;
+    if (hold && HOLD_FILE) {
+      holdMarker = writeHoldMarker(HOLD_FILE, {
+        by: String(body.by || 'console'),
+        instanceId: instanceIdentity?.instanceId || '',
+        pid: process.pid,
+        reason: String(body.reason || '停机并保持'),
+      });
+    }
     clearAllSocialV2Timers();
     cancelAllSocialTimers();
-    drainAllPromptQueues('服务进入排空窗口，停止新投递');
+    drainAllPromptQueues(hold ? '服务进入停机并保持排空窗口' : '服务进入排空窗口，停止新投递');
     const result = await runtimeOps.drainController.execute({
       getActiveCount: () => collectors?.size || 0,
       timeoutMs: Number(body.timeoutMs) || 8000,
@@ -1791,14 +1855,130 @@ export function registerSystemRoutes(add, deps) {
         try { saveSocialV2State(); } catch {}
       },
       onExit: noExit ? null : () => {
+        try { antigravityCli?.shutdownDaemons?.('bridge_drain'); } catch {}
         try { releaseLock(); } catch {}
         process.exit(0);
       }
     });
-    sendJson(result);
+    sendJson({ ...result, hold, holdMarker, instanceId: instanceIdentity?.instanceId || '' });
   }
-  add({ method: ['GET', 'POST'], path: '/admin/drain', desc: '优雅排空防写坏（A8）', handler: handleDrain });
-  add({ method: ['GET', 'POST'], path: '/api/admin/drain', desc: '优雅排空防写坏（A8）', handler: handleDrain });
+  add({ method: ['GET', 'POST'], path: '/admin/drain', desc: '优雅排空防写坏（支持停机并保持）', handler: handleDrain });
+  add({ method: ['GET', 'POST'], path: '/api/admin/drain', desc: '优雅排空防写坏（支持停机并保持）', handler: handleDrain });
+
+  add({ method: 'GET', path: '/api/diagnostics/bundle.zip', desc: '一键全内存脱敏诊断证据包 ZIP（Fail-Closed 自检）',
+        handler: async ({ req, res, sendJson }) => {
+          if (rejectAgentOnly(req, sendJson)) return;
+          try {
+            const readTail = (file, maxBytes = 48 * 1024) => {
+              try {
+                if (!fs.existsSync(file)) return '(文件不存在)';
+                const st = fs.statSync(file);
+                const size = Math.min(st.size, maxBytes);
+                if (size <= 0) return '(空文件)';
+                const fd = fs.openSync(file, 'r');
+                try {
+                  const buf = Buffer.allocUnsafe(size);
+                  fs.readSync(fd, buf, 0, size, st.size - size);
+                  return buf.toString('utf8');
+                } finally { fs.closeSync(fd); }
+              } catch (e) { return `(读取失败: ${e?.message || e})`; }
+            };
+            const healthObj = typeof healthSnapshot === 'function' ? await healthSnapshot().catch(() => ({})) : {};
+            const extraSecrets = [];
+            try {
+              const tokPath = path.join(STATE_DIR, 'console-token');
+              if (fs.existsSync(tokPath)) extraSecrets.push(fs.readFileSync(tokPath, 'utf8').trim());
+            } catch {}
+            for (const tok of (KNOWN_AGENT_TOKENS || [])) extraSecrets.push(String(tok));
+            if (CONVERSATION_TOKENS && typeof CONVERSATION_TOKENS.values === 'function') {
+              for (const tok of CONVERSATION_TOKENS.values()) extraSecrets.push(String(tok));
+            }
+            const entries = [
+              {
+                name: 'summary.txt',
+                content: [
+                  `TealBridge 脱敏诊断包`,
+                  `生成时间: ${new Date().toISOString()}`,
+                  `Node: ${process.version} | Platform: ${process.platform} | PID: ${process.pid}`,
+                  `InstanceId: ${instanceIdentity?.instanceId || '-'}`,
+                  `HoldMarker: ${JSON.stringify(HOLD_FILE ? readHoldMarker(HOLD_FILE) : null)}`,
+                ].join('\n'),
+              },
+              { name: 'health.json', content: JSON.stringify(healthObj, null, 2) },
+              { name: 'ops-observability.json', content: JSON.stringify({
+                toolHealth: runtimeOps.toolHealth.snapshot(),
+                injectBill: runtimeOps.injectBill.summary(),
+                drain: runtimeOps.drainController.status(),
+                sendReceipts: sendReceiptGuard ? sendReceiptGuard.snapshot() : null,
+              }, null, 2) },
+              { name: 'bridge-log-tail.txt', content: sanitizeBridgeLogForDiag(readTail(path.join(STATE_DIR, 'bridge.log'), 48 * 1024)) },
+              { name: 'activity-summary.txt', content: sanitizeActivityLogForDiag(readTail(ACTIVITY_LOG, 24 * 1024)) },
+            ];
+            const built = buildRedactedDiagnosticsZip(entries, {
+              cfg,
+              extraSecrets,
+              knownPaths: { DATA_DIR: ROOT, CODE_DIR: CODE_ROOT || ROOT, STATE_DIR },
+            });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            res.writeHead(200, {
+              'Content-Type': 'application/zip',
+              'Content-Disposition': `attachment; filename="tealbridge-diag-${stamp}.zip"`,
+              'Content-Length': String(built.bytes),
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Redacted-Count': String(built.redactedCount),
+            });
+            res.end(built.zipBuffer);
+          } catch (err) {
+            const status = err?.code === 'E_DIAGNOSTIC_LEAK_DETECTED' ? 409 : 500;
+            sendJson({ ok: false, error: err?.message || '诊断包生成失败', code: err?.code || 'DIAG_ERROR' }, status);
+          }
+        } });
+
+  add({ method: 'GET', path: '/api/security/dpapi-status', desc: '查询 config.json 的 Windows DPAPI 保险箱加密状态',
+        handler: async ({ req, sendJson }) => {
+          if (rejectAgentOnly(req, sendJson)) return;
+          try {
+            const rawObj = readJsonSafe(path.join(ROOT, 'config.json'), {}, true);
+            sendJson({ ok: true, ...getDpapiConfigStatus(rawObj) });
+          } catch (e) {
+            sendJson({ ok: false, error: e?.message || '读取配置失败' }, 500);
+          }
+        } });
+
+  add({ method: 'POST', path: '/api/security/dpapi-protect', desc: '在桥接当前运行账户下加密或还原 config.json 敏感字段（Windows DPAPI）',
+        handler: async ({ req, sendJson, readBody }) => {
+          if (rejectAgentOnly(req, sendJson)) return;
+          const body = await readBody().catch(() => ({}));
+          const action = String(body.action || 'encrypt').trim();
+          if (!['encrypt', 'decrypt'].includes(action)) { sendJson({ ok: false, error: 'action 只能是 encrypt 或 decrypt' }, 400); return; }
+          try {
+            const cfgPath = path.join(ROOT, 'config.json');
+            const rawObj = readJsonSafe(cfgPath, null, true);
+            if (!rawObj || typeof rawObj !== 'object') { sendJson({ ok: false, error: '无法解析 config.json' }, 500); return; }
+            if (action === 'encrypt') {
+              const res = encryptConfigSecretsClone(rawObj);
+              if (res.encryptedCount === 0 && !res.enabledChanged) {
+                sendJson({ ok: true, action, encryptedCount: 0, paths: [], dpapiEnabled: true });
+                return;
+              }
+              atomicWriteJson(cfgPath, res.config);
+              log(`[security][dpapi] 已加密 ${res.encryptedCount} 个敏感配置字段并持久化 dpapiEnabled 开关（已原子落盘，无明文备份残留）`);
+              sendJson({ ok: true, action, encryptedCount: res.encryptedCount, paths: res.paths, dpapiEnabled: true });
+            } else {
+              const res = decryptConfigSecretsClone(rawObj);
+              if (res.decryptedCount === 0 && !res.enabledChanged) {
+                sendJson({ ok: true, action, decryptedCount: 0, dpapiEnabled: false });
+                return;
+              }
+              atomicWriteJson(cfgPath, res.config);
+              log(`[security][dpapi] 已还原 ${res.decryptedCount} 个 DPAPI 配置字段为明文并关闭 dpapiEnabled 开关`);
+              sendJson({ ok: true, action, decryptedCount: res.decryptedCount, dpapiEnabled: false });
+            }
+          } catch (e) {
+            sendJson({ ok: false, error: e?.message || 'DPAPI 操作失败' }, 500);
+          }
+        } });
 
   add({ method: 'GET', path: '/api/ops/inject-bill', desc: '提示词段落与无标题散行账单审计（A8）',
         handler: async ({ sendJson }) => {

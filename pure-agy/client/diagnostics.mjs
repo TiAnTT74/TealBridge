@@ -4,6 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { redactDiagnosticText, buildRedactedDiagnosticsZip, sanitizeBridgeLogForDiag } from '../../packages/core/bridge/src/ops/diagnostics-zip.js';
 
 function probeHostPort(host, port, timeoutMs = 800) {
   return new Promise((resolve) => {
@@ -609,7 +610,7 @@ export function createDiagnostics({
       const u5 = cliSummary.usage?.rolling5h || {};
       const ut = cliSummary.usage?.today || {};
       lines.push('--- Antigravity CLI 运行态 ---');
-      lines.push(`- model=${cliSummary.config?.model}/${cliSummary.config?.effort} | ready=${cliSummary.ready} | email=${cliSummary.account?.email || '-'} | roleMode=${statusJson?.roleMode || '-'}`);
+      lines.push(`- model=${cliSummary.config?.model}/${cliSummary.config?.effort} | ready=${cliSummary.ready} | account=${cliSummary.account?.email ? 'signed-in' : '-'} | roleMode=${statusJson?.roleMode || '-'}`);
       lines.push(`- 冷却=${cliSummary.runtime?.inCooldown ? `${cliSummary.runtime.cooldownLeftSec}s` : '否'} | lastError=${cliSummary.runtime?.lastError || '(无)'}`);
       lines.push(`- 5h统计: ${u5.calls ?? 0}轮 / ${u5.totalTokens ?? 0} tok (命中 ${u5.cacheHitRate ?? 0}%) | 今日: ${ut.calls ?? 0}轮 / ${ut.totalTokens ?? 0} tok`);
       const cliBundleInfo = inspectCliRuntimeChecks({ cfg, bridgeDir, iso, readJsonSafe });
@@ -617,16 +618,20 @@ export function createDiagnostics({
       lines.push('');
     }
 
-    const bridgeTail = tailLinesSafe(path.join(bridgeDir, 'state', 'bridge.log'), 20);
+    const bridgeTailRaw = tailLinesSafe(path.join(bridgeDir, 'state', 'bridge.log'), 20).join('\n');
+    const bridgeTail = bridgeTailRaw ? sanitizeBridgeLogForDiag(bridgeTailRaw).split('\n').filter(Boolean) : [];
     if (bridgeTail.length) {
-      lines.push('--- 桥接最近日志 (最后 20 行) ---', ...bridgeTail, '');
+      lines.push('--- 桥接最近日志 (脱敏摘要，最后 20 行) ---', ...bridgeTail, '');
     }
     const clientErrTail = tailLinesSafe(path.join(hereDir, 'logs', 'client.err.log'), 12);
     if (clientErrTail.length) {
       lines.push('--- 客户端错误日志 (最后 12 行) ---', ...clientErrTail, '');
     }
 
-    const { text, count } = redact(lines.join('\n'));
+    const r1 = redact(lines.join('\n'));
+    const r2 = redactDiagnosticText(r1.text, { knownPaths: { DATA_DIR: dataDir, CODE_DIR: bridgeDir, CLIENT_DIR: hereDir } });
+    const text = r2.text;
+    const count = r1.count + r2.count;
     return {
       ok: true,
       text,
@@ -635,5 +640,28 @@ export function createDiagnostics({
     };
   }
 
-  return { runEnvDiagnostics, buildRedactedDiagBundle };
+  async function buildRedactedDiagZip() {
+    const dataDir = resolveClientDataDir();
+    const bundle = await buildRedactedDiagBundle();
+    const cfg = readJsonSafe(path.join(dataDir, 'config.json'), null)
+      || readJsonSafe(path.join(bridgeDir, 'config.json'), {});
+    const extraSecrets = [];
+    for (const tokPath of [path.join(dataDir, 'state', 'console-token'), path.join(bridgeDir, 'state', 'console-token')]) {
+      try { if (fs.existsSync(tokPath)) extraSecrets.push(fs.readFileSync(tokPath, 'utf8').trim()); } catch {}
+    }
+    const rawBridgeTail = tailLinesSafe(path.join(dataDir, 'state', 'bridge.log'), 120).join('\n')
+      || tailLinesSafe(path.join(bridgeDir, 'state', 'bridge.log'), 120).join('\n');
+    const entries = [
+      { name: 'client-diag-summary.txt', content: bundle.text || '' },
+      { name: 'bridge-log-tail.txt', content: rawBridgeTail ? sanitizeBridgeLogForDiag(rawBridgeTail) : '(无日志)' },
+      { name: 'client-err-tail.txt', content: sanitizeBridgeLogForDiag(tailLinesSafe(path.join(hereDir, 'logs', 'client.err.log'), 60).join('\n')) || '(无日志)' },
+    ];
+    return buildRedactedDiagnosticsZip(entries, {
+      cfg,
+      extraSecrets,
+      knownPaths: { DATA_DIR: dataDir, CODE_DIR: bridgeDir, CLIENT_DIR: hereDir },
+    });
+  }
+
+  return { runEnvDiagnostics, buildRedactedDiagBundle, buildRedactedDiagZip };
 }

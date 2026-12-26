@@ -1932,8 +1932,8 @@ button:active:not(:disabled) {
         <div><label>反向 WS 挂载路径</label><input id="obReversePath" type="text" placeholder="/onebot/v11/ws"></div>
         <div><label>正向 WS 地址</label><input id="obWsUrl" type="text" placeholder="ws://127.0.0.1:3001"></div>
         <div><label>HTTP API 地址（可选）</label><input id="obHttpUrl" type="text" placeholder="http://127.0.0.1:3000"></div>
-        <div><label>Access Token（可选）</label><input id="obToken" type="password" autocomplete="new-password" placeholder="留空表示不校验 Token"></div>
-        <div><label>HTTP Token（仅双通道不同密钥时填）</label><input id="obHttpToken" type="password" autocomplete="new-password" placeholder="通常留空即可"></div>
+        <div><label>Access Token（可选）</label><input id="obToken" type="password" autocomplete="new-password" placeholder="留空表示不校验 Token"><label style="display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:400;color:var(--muted)"><input id="obClearToken" type="checkbox" style="width:auto"> 保存时清除已存 Access Token</label></div>
+        <div><label>HTTP Token（仅双通道不同密钥时填）</label><input id="obHttpToken" type="password" autocomplete="new-password" placeholder="通常留空即可"><label style="display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:400;color:var(--muted)"><input id="obClearHttpToken" type="checkbox" style="width:auto"> 保存时清除已存 HTTP Token</label></div>
       </div>
       <div class="row" style="margin-top:8px;gap:10px;flex-wrap:wrap;align-items:center;">
         <div class="meta" id="obReverseCopyBox">反向 WS 填写地址：<code id="obReverseFullUrl">ws://127.0.0.1:3100/onebot/v11/ws</code></div>
@@ -3930,6 +3930,36 @@ button:active:not(:disabled) {
         <button id="agyCliRotateAllBtn" class="small" style="flex:0 0 auto;">全部立即轮换</button>
       </div>
 
+      <div id="agyCliInternalFallbackBox" class="row" style="gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px; padding:8px 12px; border-radius:8px; background:var(--surface-subtle); border:1px solid var(--border-subtle); font-size:12px;">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-weight:550;" title="主模型额度耗尽（如 Gemini 额度用完）时，优先在 AGY 内部切到独立额度池模型顶班；主模型重置倒计时结束后自动切回">
+          <input type="checkbox" id="agyCliFallbackModelEnabled" style="width:auto"> AGY 内部顶班（聊天额度耗尽先切备用模型）
+        </label>
+        <div style="display:flex; align-items:center; gap:6px; flex:1 1 220px;">
+          <label for="agyCliFallbackModel" style="flex:0 0 auto; font-weight:500;">顶班模型</label>
+          <select id="agyCliFallbackModel" style="flex:1; padding:3px 6px; font-size:12px;">
+            <optgroup label="Claude 系列">
+              <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (claude-sonnet-5-5)</option>
+              <option value="claude-opus-5-5">Claude Opus 5.5 (claude-opus-5-5)</option>
+            </optgroup>
+            <optgroup label="Gemini 系列">
+              <option value="gemini-4-hydrogen">Gemini Hydrogen (gemini-4-hydrogen)</option>
+              <option value="gemini-helium">Gemini Helium (gemini-helium)</option>
+              <option value="gemini-4-carbon">Gemini Carbon (gemini-4-carbon)</option>
+              <option value="gemini-4-neon">Gemini Neon (gemini-4-neon)</option>
+            </optgroup>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px; flex:0 1 120px;">
+          <label for="agyCliFallbackEffort" style="flex:0 0 auto; font-weight:500;">思考</label>
+          <select id="agyCliFallbackEffort" style="flex:1; padding:3px 6px; font-size:12px;">
+            <option value="low">low (低)</option>
+            <option value="medium">medium (中)</option>
+            <option value="high">high (高)</option>
+          </select>
+        </div>
+        <span id="agyCliInternalFallbackBadge" class="pill" style="margin-left:auto; font-size:11px;">待命</span>
+      </div>
+
       <div class="row" style="margin-top:8px;">
         <span class="meta" id="agyCliMsg" style="font-weight:500;"></span>
       </div>
@@ -4547,6 +4577,57 @@ button:active:not(:disabled) {
       </details>
       <div class="meta" id="ocGoMsg" style="margin-top:8px"></div>
     </section>
+<section id="section-reset-broadcast" data-page="usage" class="card span-all">
+      <h2 data-note="AIHOT 只读 · 0 Token">全平台额度重置公告播报</h2>
+      <div class="row" style="margin-top:4px; gap:14px; align-items:center; flex-wrap:wrap">
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" id="usageAgyResetBroadcast" checked>
+          <span>启用自动播报</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" id="usageAgyResetBroadcastAnnounced" checked>
+          <span>包含预热预告</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" id="usageAgyResetBroadcastPrivate" checked>
+          <span>同时私发主人</span>
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px; gap:8px; align-items:center; flex-wrap:wrap">
+        <span class="meta" style="white-space:nowrap; flex-shrink:0; font-weight:600">目标群号：</span>
+        <input type="text" id="usageAgyResetBroadcastGroup" placeholder="多个群号用英文逗号隔开，如 100010001,100010002（留空默认首个白名单群）" style="flex:1; min-width:240px; max-width:460px; padding:5px 10px; font-size:13px;">
+        <button id="usageAgyResetBroadcastSaveBtn" class="small" style="white-space:nowrap; flex-shrink:0">保存播报设置</button>
+        <span class="meta" id="usageAgyResetBroadcastMsg" style="white-space:nowrap"></span>
+      </div>
+      <div class="row" style="margin-top:10px; gap:12px; align-items:center; flex-wrap:wrap">
+        <span class="meta" style="white-space:nowrap; flex-shrink:0; font-weight:600">监控平台：</span>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" class="usage-reset-source-chk" data-source="antigravity" checked>
+          <span>Antigravity</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" class="usage-reset-source-chk" data-source="codex" checked>
+          <span>Codex</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" class="usage-reset-source-chk" data-source="claude">
+          <span>Claude</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" class="usage-reset-source-chk" data-source="minimax">
+          <span>MiniMax</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" class="usage-reset-source-chk" data-source="grok">
+          <span>Grok Bot</span>
+        </label>
+      </div>
+      <div class="meta" style="margin-top:8px; line-height:1.65">
+        多群填写说明：多个群号请用英文逗号 <code>,</code> 分隔（也兼容中文逗号或空格），例如 <code>100010001,100010002</code>；留空则自动发往白名单首个群（注意：播报目标群须在「访问控制」白名单内才会发出）。<br>
+        监控地址来源：<a href="https://aihot.news" target="_blank" rel="noopener noreferrer">AIHOT（aihot.news）</a> 公开只读接口（免登录 · 0 Token · 每 20 分钟巡检 · 新勾选平台首次仅建底稿不刷屏）<br>
+        <code>https://aihot.news/api/v1/antigravity-resets</code> · <code>codex-resets</code> · <code>claude-resets</code> · <code>minimax-resets</code> · <code>grok-bot-resets</code>
+      </div>
+    </section>
     <section id="section-agy-quota" data-page="usage" class="card span-all">
       <h2 data-note="每 3 秒同步消耗 · 点按钮实测额度">Antigravity CLI 消耗与实时额度</h2>
       <div class="meta" id="usageAgyAccountMeta" style="margin:4px 0 8px">账号：读取中…</div>
@@ -4572,17 +4653,6 @@ button:active:not(:disabled) {
       <div class="row" style="margin-top:10px; gap:10px; align-items:center; flex-wrap:wrap">
         <button id="usageAgyQuotaRefreshBtn" class="small">刷新额度</button>
         <span class="meta meta-break" id="usageAgyQuotaMsg">进页自动读取缓存；点击「刷新额度」立即实测官方剩余比例与重置时间（不耗对话 Token）。</span>
-      </div>
-      <div class="row" style="margin-top:8px; gap:8px; align-items:center; flex-wrap:wrap">
-        <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; cursor:pointer">
-          <input type="checkbox" id="usageAgyResetBroadcast" checked>
-          <span>全员额度重置公告自动播报到 QQ 群（<span class="meta">VanemKrAu/antigravity-reset-cn · 0 Token</span>）</span>
-        </label>
-        <span class="meta" style="display:inline-flex; align-items:center; gap:4px">目标群号:
-          <input type="text" id="usageAgyResetBroadcastGroup" placeholder="留空默认白名单首个群" style="width:165px; padding:3px 6px; font-size:12px;">
-        </span>
-        <button id="usageAgyResetBroadcastSaveBtn" class="small">保存播报设置</button>
-        <span class="meta" id="usageAgyResetBroadcastMsg"></span>
       </div>
       <details class="settings-group" style="margin-top:10px">
         <summary id="usageAgyCacheSummary">聊天接管上下文缓存命中明细（所选时段）</summary>
@@ -6008,6 +6078,8 @@ let agyCliModelsLoaded = false;
 let agyCliModelsLoading = false;
 let agyCliLastConfigModel = '';
 let agyCliLastConfigEffort = 'low';
+let agyCliLastFallbackModel = 'claude-sonnet-5-5-low';
+let agyCliLastFallbackEffort = 'low';
 const AGY_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
 const AGY_EFFORT_LABELS = {
   low: 'low (低)',
@@ -6101,12 +6173,12 @@ function splitAgyCliModel(rawModelId, fallbackEffort = 'low') {
   return { baseId: raw, effort: fb };
 }
 
-function syncAgyCliEffortOptions(preferredEffort) {
-  const md = document.getElementById('agyCliModel');
-  const ef = document.getElementById('agyCliEffort');
+function syncAgyCliEffortOptionsFor(modelId, effortId, preferredEffort, fallbackEffort = 'low') {
+  const md = document.getElementById(modelId);
+  const ef = document.getElementById(effortId);
   if (!md || !ef) return;
   const fam = agyCliModelFamilies.get(String(md.value || '').trim().toLowerCase());
-  const want = String(preferredEffort || ef.value || agyCliLastConfigEffort || 'low').trim().toLowerCase();
+  const want = String(preferredEffort || ef.value || fallbackEffort || 'low').trim().toLowerCase();
   const allowed = (fam && fam.efforts.length > 0) ? fam.efforts : ['low', 'medium', 'high', 'xhigh'];
   ef.innerHTML = '';
   for (const e of allowed) {
@@ -6121,9 +6193,17 @@ function syncAgyCliEffortOptions(preferredEffort) {
     : '当前模型无内置档位后缀，将按此处所选 --effort 参数传给 CLI';
 }
 
-function composeAgyCliModelSelection() {
-  const baseId = String(document.getElementById('agyCliModel')?.value || '').trim();
-  const selectedEffort = String(document.getElementById('agyCliEffort')?.value || 'low').trim().toLowerCase();
+function syncAgyCliEffortOptions(preferredEffort) {
+  syncAgyCliEffortOptionsFor('agyCliModel', 'agyCliEffort', preferredEffort, agyCliLastConfigEffort);
+}
+
+function syncAgyCliFallbackEffortOptions(preferredEffort) {
+  syncAgyCliEffortOptionsFor('agyCliFallbackModel', 'agyCliFallbackEffort', preferredEffort, agyCliLastFallbackEffort);
+}
+
+function composeAgyCliModelSelectionFor(modelId, effortId) {
+  const baseId = String(document.getElementById(modelId)?.value || '').trim();
+  const selectedEffort = String(document.getElementById(effortId)?.value || 'low').trim().toLowerCase();
   const fam = agyCliModelFamilies.get(baseId.toLowerCase());
   if (fam && fam.efforts.length > 0) {
     const eff = fam.variants.has(selectedEffort) ? selectedEffort : fam.efforts[0];
@@ -6132,18 +6212,13 @@ function composeAgyCliModelSelection() {
   return { model: baseId, effort: selectedEffort };
 }
 
-function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
-  const md = document.getElementById('agyCliModel');
-  if (!md || !Array.isArray(models) || !models.length) return;
-  // 先拿到当前选中的原始值，再重建 family 表，并始终用「新表」重新拆分，
-  // 防止首次静默抓取晚于 refreshAntigravityCli 返回时把新模型永远锁在「CLI 未返回」。
-  const rawCurrent = rawSelectedModel !== undefined
-    ? String(rawSelectedModel || '').trim()
-    : String(md.value || agyCliLastConfigModel || '').trim();
-  const rawEffort = rawSelectedModel !== undefined
-    ? preferredEffort
-    : String(document.getElementById('agyCliEffort')?.value || agyCliLastConfigEffort || 'low');
-  agyCliModelFamilies = buildAgyCliModelFamilies(models);
+function composeAgyCliModelSelection() {
+  return composeAgyCliModelSelectionFor('agyCliModel', 'agyCliEffort');
+}
+
+function populateAgyCliModelSelect(modelElId, effortElId, rawCurrent, rawEffort, fallbackEffort) {
+  const md = document.getElementById(modelElId);
+  if (!md) return;
   const keepSplit = splitAgyCliModel(rawCurrent, rawEffort);
   const keepBase = keepSplit.baseId;
   const keepBaseLow = keepBase.toLowerCase();
@@ -6158,7 +6233,7 @@ function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
     else groups[2].items.push(fam);
   }
   md.innerHTML = '';
-  let foundKeep = false;
+  let matchedBaseId = '';
   for (const g of groups) {
     if (!g.items.length) continue;
     const og = document.createElement('optgroup');
@@ -6167,12 +6242,12 @@ function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
       const opt = document.createElement('option');
       opt.value = fam.baseId;
       opt.textContent = fam.label && fam.label !== fam.baseId ? `${fam.label} (${fam.baseId})` : fam.baseId;
-      if (fam.baseId.toLowerCase() === keepBaseLow) foundKeep = true;
+      if (!matchedBaseId && fam.baseId.toLowerCase() === keepBaseLow) matchedBaseId = fam.baseId;
       og.appendChild(opt);
     }
     md.appendChild(og);
   }
-  if (keepBase && !foundKeep) {
+  if (keepBase && !matchedBaseId) {
     const og = document.createElement('optgroup');
     og.label = '当前配置（CLI 未返回）';
     const opt = document.createElement('option');
@@ -6181,8 +6256,31 @@ function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort) {
     og.appendChild(opt);
     md.appendChild(og);
   }
-  if (keepBase) md.value = keepBase;
-  syncAgyCliEffortOptions(keepSplit.effort);
+  if (matchedBaseId || keepBase) md.value = matchedBaseId || keepBase;
+  syncAgyCliEffortOptionsFor(modelElId, effortElId, keepSplit.effort, fallbackEffort);
+}
+
+function renderAgyCliModelOptions(models, rawSelectedModel, preferredEffort, rawSelectedFallback, preferredFallbackEffort) {
+  const md = document.getElementById('agyCliModel');
+  const fbMd = document.getElementById('agyCliFallbackModel');
+  if (!md || !Array.isArray(models) || !models.length) return;
+  const rawCurrent = rawSelectedModel !== undefined
+    ? String(rawSelectedModel || '').trim()
+    : String(md.value || agyCliLastConfigModel || '').trim();
+  const rawEffort = rawSelectedModel !== undefined
+    ? preferredEffort
+    : String(document.getElementById('agyCliEffort')?.value || agyCliLastConfigEffort || 'low');
+  const rawFbCurrent = rawSelectedFallback !== undefined
+    ? String(rawSelectedFallback || '').trim()
+    : String(fbMd?.value || agyCliLastFallbackModel || 'claude-sonnet-5-5-low').trim();
+  const rawFbEffort = rawSelectedFallback !== undefined
+    ? preferredFallbackEffort
+    : String(document.getElementById('agyCliFallbackEffort')?.value || agyCliLastFallbackEffort || 'low');
+  agyCliModelFamilies = buildAgyCliModelFamilies(models);
+  populateAgyCliModelSelect('agyCliModel', 'agyCliEffort', rawCurrent, rawEffort, agyCliLastConfigEffort);
+  if (fbMd) {
+    populateAgyCliModelSelect('agyCliFallbackModel', 'agyCliFallbackEffort', rawFbCurrent, rawFbEffort, agyCliLastFallbackEffort);
+  }
 }
 
 async function loadAgyCliModels({ force = false, quiet = true } = {}) {
@@ -6206,7 +6304,9 @@ async function loadAgyCliModels({ force = false, quiet = true } = {}) {
       renderAgyCliModelOptions(
         r.models,
         agyCliFormLoaded ? undefined : agyCliLastConfigModel,
-        agyCliFormLoaded ? undefined : agyCliLastConfigEffort
+        agyCliFormLoaded ? undefined : agyCliLastConfigEffort,
+        agyCliFormLoaded ? undefined : agyCliLastFallbackModel,
+        agyCliFormLoaded ? undefined : agyCliLastFallbackEffort
       );
       if (!quiet && msgEl) {
         msgEl.textContent = `✅ 已从 agy.exe 抓取 ${agyCliModelFamilies.size} 个模型（共 ${r.models.length} 个档位）${r.cached ? '（缓存）' : ''}`;
@@ -6236,6 +6336,16 @@ document.getElementById('agyCliRefreshModelsBtn')?.addEventListener('click', () 
 document.getElementById('agyCliModel')?.addEventListener('change', () => {
   syncAgyCliEffortOptions();
 });
+document.getElementById('agyCliFallbackModel')?.addEventListener('change', () => {
+  syncAgyCliFallbackEffortOptions();
+});
+
+function fmtAgyCountdown(sec) {
+  const s = Math.max(0, Math.ceil(Number(sec || 0)));
+  if (s >= 3600) return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+  if (s >= 60) return `${Math.floor(s / 60)}m${s % 60}s`;
+  return `${s}s`;
+}
 
 async function refreshAntigravityCli(forceForm = false) {
   try {
@@ -6244,6 +6354,8 @@ async function refreshAntigravityCli(forceForm = false) {
     const c = r.config || {};
     agyCliLastConfigModel = String(c.model || '').trim();
     agyCliLastConfigEffort = String(c.effort || 'low').trim().toLowerCase();
+    agyCliLastFallbackModel = String(c.fallbackModel || 'claude-sonnet-5-5-low').trim();
+    agyCliLastFallbackEffort = String(c.fallbackEffort || 'low').trim().toLowerCase();
     if (!agyCliModelsLoaded && !agyCliModelsLoading) {
       void loadAgyCliModels({ force: false, quiet: true });
     }
@@ -6264,22 +6376,28 @@ async function refreshAntigravityCli(forceForm = false) {
         tkDotEl.style.background = 'var(--text-dim, #94a3b8)';
         tkMetaEl.textContent = '总开关未勾选，当前已暂停回复';
       } else if (rt.inCooldown) {
-        tkTitleEl.textContent = `异常冷却回落 DSH 中 (${rt.cooldownLeftSec || 0}s)`;
+        tkTitleEl.textContent = `双通道冷却中 (${rt.cooldownLeftSec || 0}s)`;
         tkTitleEl.className = 'warn';
         tkDotEl.style.background = 'var(--warn, #f59e0b)';
-        tkMetaEl.textContent = `CLI 暂不可用，当前临时由 DSH 兜底接管 · ${rt.lastError || ''}`;
+        tkMetaEl.textContent = `CLI 暂不可用 · ${rt.lastError || ''}`;
+      } else if (rt.usingInternalFallback) {
+        tkTitleEl.textContent = `AGY 内部顶班中 · ${rt.activeModel || c.fallbackModel}`;
+        tkTitleEl.className = 'warn';
+        tkDotEl.style.background = 'var(--warn, #f59e0b)';
+        tkMetaEl.textContent = `主模型 ${c.model} 额度冷却余 ${fmtAgyCountdown(rt.primaryCooldownLeftSec)}，当前由 AGY 内部备用模型顶班；恢复后自动切回`;
       } else if (c.privateEnabled && c.groupEnabled) {
         tkTitleEl.textContent = '正在启用 · TealBridge CLI（私聊 + 群聊）';
         tkTitleEl.className = 'ok';
         tkDotEl.style.background = 'var(--ok, #10b981)';
-        tkMetaEl.textContent = `私聊/群聊 → ${c.model} · 记忆/日记 → CLI 后台 · 控电脑：${c.pcControlEnabled ? '主人私聊开启' : '仅沙箱'}`;
+        const fbHint = c.fallbackModelEnabled && c.fallbackModel && String(c.fallbackModel).toLowerCase() !== String(c.model || '').toLowerCase() ? `（额度耗尽顶班 ${c.fallbackModel}）` : '';
+        tkMetaEl.textContent = `私聊/群聊 → ${c.model}${fbHint} · 记忆/日记 → CLI 后台 · 控电脑：${c.pcControlEnabled ? '主人私聊开启' : '仅沙箱'}`;
       } else if (c.privateEnabled || c.groupEnabled) {
         const who = c.privateEnabled ? '私聊' : '群聊';
-        const dshWho = c.privateEnabled ? '群聊' : '私聊';
         tkTitleEl.textContent = `正在启用 · 仅${who}走 CLI`;
         tkTitleEl.className = 'info';
         tkDotEl.style.background = 'var(--info, #3b82f6)';
-        tkMetaEl.textContent = `${who} → ${c.model} · 记忆/日记 → CLI 后台`;
+        const fbHint = c.fallbackModelEnabled && c.fallbackModel && String(c.fallbackModel).toLowerCase() !== String(c.model || '').toLowerCase() ? `（顶班 ${c.fallbackModel}）` : '';
+        tkMetaEl.textContent = `${who} → ${c.model}${fbHint} · 记忆/日记 → CLI 后台`;
       } else {
         tkTitleEl.textContent = '未启用（私聊与群聊开关均关闭 → 全 DSH）';
         tkTitleEl.className = 'dim';
@@ -6393,8 +6511,48 @@ async function refreshAntigravityCli(forceForm = false) {
       } else if (ef && c.effort) {
         syncAgyCliEffortOptions(c.effort);
       }
+      const fbEn = document.getElementById('agyCliFallbackModelEnabled');
+      const fbMd = document.getElementById('agyCliFallbackModel');
+      if (fbEn) fbEn.checked = c.fallbackModelEnabled === true;
+      if (fbMd) {
+        const fbSplit = splitAgyCliModel(c.fallbackModel || 'claude-sonnet-5-5-low', c.fallbackEffort || 'low');
+        if (fbSplit.baseId && ![...fbMd.options].some((o) => o.value === fbSplit.baseId)) {
+          const opt = document.createElement('option');
+          opt.value = fbSplit.baseId;
+          opt.textContent = fbSplit.baseId;
+          fbMd.appendChild(opt);
+        }
+        if (fbSplit.baseId) fbMd.value = fbSplit.baseId;
+        syncAgyCliFallbackEffortOptions(fbSplit.effort);
+      }
       if (px) px.value = c.proxyUrl || '';
       agyCliFormLoaded = true;
+    }
+
+    const fbBox = document.getElementById('agyCliInternalFallbackBox');
+    const fbBadge = document.getElementById('agyCliInternalFallbackBadge');
+    if (fbBox) fbBox.style.opacity = (!c.enabled || !c.fallbackModelEnabled) ? '0.68' : '1';
+    if (fbBadge) {
+      const sameModel = !c.fallbackModel || String(c.fallbackModel).trim().toLowerCase() === String(c.model || '').trim().toLowerCase();
+      if (!c.enabled || !c.fallbackModelEnabled) {
+        fbBadge.className = 'pill';
+        fbBadge.textContent = '未开启（额度耗尽直接冷却）';
+      } else if (c.lazyModeEnabled) {
+        fbBadge.className = 'pill w';
+        fbBadge.textContent = '懒人模式暂不支持内部顶班';
+      } else if (sameModel) {
+        fbBadge.className = 'pill w';
+        fbBadge.textContent = '⚠️ 顶班模型与主模型相同，未生效';
+      } else if (rt.inCooldown) {
+        fbBadge.className = 'pill w';
+        fbBadge.textContent = `双额度耗尽 → 冷却中 (${rt.cooldownLeftSec}s)`;
+      } else if (rt.usingInternalFallback) {
+        fbBadge.className = 'pill w';
+        fbBadge.textContent = `🟡 AGY 内部顶班中 · 主模型余 ${fmtAgyCountdown(rt.primaryCooldownLeftSec)}`;
+      } else {
+        fbBadge.className = 'pill g';
+        fbBadge.textContent = `已就绪 · 顶班 ${c.fallbackModel || 'claude-sonnet-5-5-low'}`;
+      }
     }
 
     const psched = r.persistentSchedule || {};
@@ -6461,7 +6619,9 @@ async function refreshAntigravityCli(forceForm = false) {
     } else if (!r.cliExists || !r.wsExists) {
       setMetric('metricAgyState', '路径缺失', 'err', 'metricAgyStateHint', !r.cliExists ? '缺少 agy.exe' : '缺少工作区');
     } else if (rt.inCooldown) {
-      setMetric('metricAgyState', `回落 DSH (${rt.cooldownLeftSec}s)`, 'warn', 'metricAgyStateHint', rt.lastError || '触发冷却保护');
+      setMetric('metricAgyState', `冷却中 (${rt.cooldownLeftSec}s)`, 'warn', 'metricAgyStateHint', rt.lastError || '触发冷却保护');
+    } else if (rt.usingInternalFallback) {
+      setMetric('metricAgyState', 'AGY 内部顶班', 'warn', 'metricAgyStateHint', `${rt.activeModel || c.fallbackModel} 顶班中 · 主模型 ${c.model} 余 ${fmtAgyCountdown(rt.primaryCooldownLeftSec)}`);
     } else if (Array.isArray(r.runningTurns) && r.runningTurns.length > 0) {
       setMetric('metricAgyState', `思考中 (${r.runningTurns.length}路)`, 'accent', 'metricAgyStateHint', r.runningTurns.map((x) => x.key).join(' · '));
     } else if (r.runningTurn) {
@@ -6515,6 +6675,7 @@ document.getElementById('agyCliSaveBtn')?.addEventListener('click', async () => 
   const msgEl = document.getElementById('agyCliMsg');
   if (msgEl) { msgEl.textContent = '保存中…'; msgEl.className = 'meta'; }
   const sel = composeAgyCliModelSelection();
+  const fbSel = composeAgyCliModelSelectionFor('agyCliFallbackModel', 'agyCliFallbackEffort');
   const payload = {
     enabled: !!document.getElementById('agyCliEnabled')?.checked,
     privateEnabled: !!document.getElementById('agyCliPrivateEnabled')?.checked,
@@ -6530,13 +6691,17 @@ document.getElementById('agyCliSaveBtn')?.addEventListener('click', async () => 
     persistentDaytimeIdleMinutes: Number(document.getElementById('agyCliDaytimeIdleMinutes')?.value || 240),
     model: sel.model,
     effort: sel.effort,
+    fallbackModelEnabled: !!document.getElementById('agyCliFallbackModelEnabled')?.checked,
+    fallbackModel: fbSel.model,
+    fallbackEffort: fbSel.effort,
     roleCard: String(document.getElementById('agyCliRoleCard')?.value || '').trim(),
     proxyUrl: String(document.getElementById('agyCliProxyUrl')?.value || '').trim()
   };
   const r = await api('/api/antigravity-cli/config', 'POST', payload);
   if (msgEl) {
+    const fbTxt = r.ok && r.config?.fallbackModelEnabled ? `｜AGY顶班=${r.config.fallbackModel}` : '';
     msgEl.textContent = r.ok
-      ? `✅ 已生效：${r.config.enabled ? `${r.config.model}（私聊=${r.config.privateEnabled ? '开' : '关'} / 群聊=${r.config.groupEnabled ? '开' : '关'}）` : '已切回全部走 DSH'}`
+      ? `✅ 已生效：${r.config.enabled ? `${r.config.model}${fbTxt}（私聊=${r.config.privateEnabled ? '开' : '关'} / 群聊=${r.config.groupEnabled ? '开' : '关'}）` : '已停用 CLI 接管'}`
       : ('❌ ' + (r.error || '保存失败'));
     msgEl.className = r.ok ? 'meta ok' : 'meta err';
   }
@@ -9273,12 +9438,26 @@ async function refreshUsageAgySummary() {
     if (cacheTbl) cacheTbl.innerHTML = renderAgyCacheRowsHtml(sel.recent);
 
     const rbChk = document.getElementById('usageAgyResetBroadcast');
+    const rbPriv = document.getElementById('usageAgyResetBroadcastPrivate');
+    const rbAnn = document.getElementById('usageAgyResetBroadcastAnnounced');
     const rbGrp = document.getElementById('usageAgyResetBroadcastGroup');
     if (rbChk && document.activeElement !== rbChk && !usageAgyResetBroadcastDirty) {
       rbChk.checked = c.resetBroadcastEnabled !== false;
     }
+    if (rbPriv && document.activeElement !== rbPriv && !usageAgyResetBroadcastDirty) {
+      rbPriv.checked = c.resetBroadcastPrivateEnabled !== false;
+    }
+    if (rbAnn && document.activeElement !== rbAnn && !usageAgyResetBroadcastDirty) {
+      rbAnn.checked = c.resetBroadcastIncludeAnnounced !== false;
+    }
     if (rbGrp && document.activeElement !== rbGrp && !usageAgyResetBroadcastDirty) {
       rbGrp.value = String(c.resetBroadcastGroupId || '');
+    }
+    if (!usageAgyResetBroadcastDirty) {
+      const activeSrcs = new Set(Array.isArray(c.resetBroadcastSources) ? c.resetBroadcastSources : ['antigravity', 'codex']);
+      document.querySelectorAll('.usage-reset-source-chk').forEach((el) => {
+        if (document.activeElement !== el) el.checked = activeSrcs.has(el.dataset.source);
+      });
     }
   } catch {}
 }
@@ -9286,17 +9465,32 @@ async function refreshUsageAgySummary() {
 let usageAgyResetBroadcastDirty = false;
 async function saveUsageAgyResetBroadcast() {
   const rbChk = document.getElementById('usageAgyResetBroadcast');
+  const rbPriv = document.getElementById('usageAgyResetBroadcastPrivate');
+  const rbAnn = document.getElementById('usageAgyResetBroadcastAnnounced');
   const rbGrp = document.getElementById('usageAgyResetBroadcastGroup');
   const rbMsg = document.getElementById('usageAgyResetBroadcastMsg');
   const enabled = rbChk ? rbChk.checked : true;
-  const groupId = String(rbGrp?.value || '').trim();
-  if (groupId && !/^\d{5,12}$/.test(groupId)) {
-    if (rbMsg) { rbMsg.textContent = '❌ 群号需为 5~12 位数字或留空'; rbMsg.className = 'meta err'; }
+  const privateEnabled = rbPriv ? rbPriv.checked : true;
+  const includeAnnounced = rbAnn ? rbAnn.checked : true;
+  const sources = Array.from(document.querySelectorAll('.usage-reset-source-chk'))
+    .filter((el) => el.checked)
+    .map((el) => String(el.dataset.source || '').trim())
+    .filter(Boolean);
+  const rawGroupInput = String(rbGrp?.value || '').trim();
+  const groupTokens = rawGroupInput ? rawGroupInput.split(/[,，;；\s]+/).map((s) => s.trim()).filter(Boolean) : [];
+  const badToken = groupTokens.find((s) => !/^\d{5,12}$/.test(s));
+  if (badToken) {
+    if (rbMsg) { rbMsg.textContent = `❌ 群号「${badToken}」格式有误（需 5~12 位数字，多个用逗号分隔）`; rbMsg.className = 'meta err'; }
     return;
   }
+  const groupId = [...new Set(groupTokens)].join(',');
+  if (rbGrp && rawGroupInput !== groupId) rbGrp.value = groupId;
   try {
     const r = await api('/api/antigravity-cli/config', 'POST', {
       resetBroadcastEnabled: enabled,
+      resetBroadcastPrivateEnabled: privateEnabled,
+      resetBroadcastIncludeAnnounced: includeAnnounced,
+      resetBroadcastSources: sources,
       resetBroadcastGroupId: groupId
     });
     if (!r || !r.ok) {
@@ -9304,9 +9498,12 @@ async function saveUsageAgyResetBroadcast() {
       return;
     }
     usageAgyResetBroadcastDirty = false;
-    const note = enabled ? `已开启（${groupId || '默认白名单首个群'}）` : '已关闭';
+    const srcText = sources.length ? sources.join('+') : '未勾选平台';
+    const note = enabled
+      ? `已开启（${srcText} → ${groupId || '默认白名单首个群'}${privateEnabled ? ' + 私发主人' : ''}）`
+      : '已关闭';
     if (rbMsg) { rbMsg.textContent = `✅ ${note}`; rbMsg.className = 'meta ok'; }
-    showConsoleToast(`全员额度重置播报${note}`);
+    showConsoleToast(`额度重置播报${note}`);
   } catch (err) {
     if (rbMsg) { rbMsg.textContent = `❌ 保存失败：${err?.message || '未知错误'}`; rbMsg.className = 'meta err'; }
   }
@@ -9314,6 +9511,20 @@ async function saveUsageAgyResetBroadcast() {
 document.getElementById('usageAgyResetBroadcast')?.addEventListener('change', () => {
   usageAgyResetBroadcastDirty = true;
   void saveUsageAgyResetBroadcast();
+});
+document.getElementById('usageAgyResetBroadcastPrivate')?.addEventListener('change', () => {
+  usageAgyResetBroadcastDirty = true;
+  void saveUsageAgyResetBroadcast();
+});
+document.getElementById('usageAgyResetBroadcastAnnounced')?.addEventListener('change', () => {
+  usageAgyResetBroadcastDirty = true;
+  void saveUsageAgyResetBroadcast();
+});
+document.querySelectorAll('.usage-reset-source-chk').forEach((el) => {
+  el.addEventListener('change', () => {
+    usageAgyResetBroadcastDirty = true;
+    void saveUsageAgyResetBroadcast();
+  });
 });
 document.getElementById('usageAgyResetBroadcastGroup')?.addEventListener('input', () => {
   usageAgyResetBroadcastDirty = true;
@@ -11888,8 +12099,12 @@ async function loadOneBotWizard() {
     setVal('obReversePath', cur.reversePath || '/onebot/v11/ws');
     setVal('obWsUrl', cur.wsUrl || 'ws://127.0.0.1:3001');
     setVal('obHttpUrl', cur.httpUrl || '');
-    setVal('obToken', cur.accessToken || '');
-    setVal('obHttpToken', cur.httpAccessToken || '');
+    setVal('obToken', '');
+    setVal('obHttpToken', '');
+    const obTokEl = document.getElementById('obToken');
+    if (obTokEl) obTokEl.placeholder = cur.hasAccessToken ? `已配置（${cur.accessTokenMasked || '****'}，留空保持不变）` : '留空表示不校验 Token';
+    const obHttpTokEl = document.getElementById('obHttpToken');
+    if (obHttpTokEl) obHttpTokEl.placeholder = cur.hasHttpAccessToken ? `已配置（${cur.httpAccessTokenMasked || '****'}，留空保持不变）` : '通常留空即可';
     const tiq = document.getElementById('obTokenInQuery');
     if (tiq && !tiq.dataset.dirty) tiq.checked = Boolean(cur.tokenInQuery);
     updateReverseCopyText();
@@ -11960,6 +12175,8 @@ function readWizardPayload() {
     httpUrl: document.getElementById('obHttpUrl')?.value || '',
     accessToken: document.getElementById('obToken')?.value || '',
     httpAccessToken: document.getElementById('obHttpToken')?.value || '',
+    clearAccessToken: Boolean(document.getElementById('obClearToken')?.checked),
+    clearHttpAccessToken: Boolean(document.getElementById('obClearHttpToken')?.checked),
     tokenInQuery: Boolean(document.getElementById('obTokenInQuery')?.checked),
   };
 }
@@ -11986,6 +12203,8 @@ document.getElementById('obBtnSave')?.addEventListener('click', async () => {
       const el = document.getElementById(id);
       if (el) delete el.dataset.dirty;
     });
+    const clrA = document.getElementById('obClearToken'); if (clrA) clrA.checked = false;
+    const clrH = document.getElementById('obClearHttpToken'); if (clrH) clrH.checked = false;
     msg.textContent = r.transport?.connected
       ? '✅ 已保存并立即连上！'
       : (r.onebot?.mode === 'ws-reverse' ? '✅ 已保存反向 WS 配置，等待机器人框架连入即可' : '✅ 已保存（正在后台重试连接）');

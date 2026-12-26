@@ -1,5 +1,5 @@
 // Disabled no-op stubs for optional heavy modules pruned from TealBridge Open-Starter
-// (voice/singing, draw/video, pokemon game, fish world, xingyuan, DSH ledgers).
+// (voice/singing, draw/video, pokemon game, DSH ledgers).
 
 export const DEFAULT_TTS_CONFIG = { enabled: false, engine: 'disabled' };
 export const PRESET_VOICES = [];
@@ -57,15 +57,6 @@ export function detectExternalCharacter() { return null; }
 export function getCharacterLora() { return null; }
 export async function fetchCharacterArt() { return null; }
 
-export function createXingyuanStore() {
-  return {
-    list() { return []; },
-    pending() { return []; },
-    summary() { return { enabled: false, count: 0 }; }
-  };
-}
-export function registerXingyuanRoutes() {}
-
 export function isXiaohongshuUrl() { return false; }
 export async function fetchXhsNote() { return null; }
 export function extractDouyinUrl() { return ''; }
@@ -103,7 +94,3 @@ export class RoomService {
   getState() { return { enabled: false, messages: [] }; }
   handleCommand() { return null; }
 }
-export function createFishWorldClient() {
-  return { enabled: false, isConnected: () => false, sendSing() {}, sendChat() {}, dispose() {} };
-}
-export function startDecorSnapshot() {}

@@ -49,6 +49,7 @@ const ITEMS_TO_SYNC = [
   'README.md',
   'AGENTS.md',
   'plugin.json',
+  'start.bat',
   'public',
   'scripts',
   'src',
@@ -545,10 +546,14 @@ export function readGitHeadMeta(repoDir) {
 
 export function getLocalVersionInfo(codeRoot = RUNTIME_CODE_ROOT) {
   let version = '1.0.0';
+  let pkgVersion = '';
   let repo = '';
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'));
-    if (pkg?.version) version = String(pkg.version);
+    if (pkg?.version) {
+      pkgVersion = String(pkg.version);
+      version = pkgVersion;
+    }
     repo = resolveRepoSlug(codeRoot);
   } catch {}
 
@@ -573,9 +578,10 @@ export function getLocalVersionInfo(codeRoot = RUNTIME_CODE_ROOT) {
     };
   }
   if (meta) {
+    const effVersion = pkgVersion || meta.version || version;
     return {
-      version: meta.version || version,
-      displayVersion: formatDisplayVersion(meta.version || version),
+      version: effVersion,
+      displayVersion: formatDisplayVersion(effVersion),
       commitSha: String(meta.commitSha || ''),
       shortSha: String(meta.commitSha || '').slice(0, 7),
       commitDate: String(meta.commitDate || ''),
@@ -938,6 +944,38 @@ function verifyStagingIntegrity(bridgeRoot) {
       }
     }
   }
+  // V2.0.0+ 薄入口校验（不依赖 coreRoot 存在与否，缺 packages/core 直接拒收防变砖）
+  const bridgeEntryText = fs.readFileSync(path.join(bridgeRoot, 'src', 'bridge.js'), 'utf8');
+  if (bridgeEntryText.includes('bridge-core.js')) {
+    if (!coreRoot) {
+      throw new Error('更新包 V2 核心引擎缺失: 未找到 packages/core 共享核心目录');
+    }
+    for (const segs of [
+      ['bridge', 'src', 'bridge-core.js'],
+      ['bridge', 'src', 'message-pipeline.js'],
+      ['bridge', 'src', 'api', 'routes', 'system-routes.js'],
+    ]) {
+      const f = path.join(coreRoot, ...segs);
+      if (!fs.existsSync(f) || fs.statSync(f).size === 0) {
+        throw new Error(`更新包 V2 核心引擎缺失: packages/core/${segs.join('/')}`);
+      }
+    }
+  }
+  const clientEntry = path.join(path.dirname(bridgeRoot), 'client', 'server.mjs');
+  if (fs.existsSync(clientEntry) && fs.readFileSync(clientEntry, 'utf8').includes('server-core.mjs')) {
+    if (!coreRoot) {
+      throw new Error('更新包 V2 客户端核心缺失: 未找到 packages/core 共享核心目录');
+    }
+    for (const segs of [
+      ['client', 'server-core.mjs'],
+      ['client', 'ui.html'],
+    ]) {
+      const f = path.join(coreRoot, ...segs);
+      if (!fs.existsSync(f) || fs.statSync(f).size === 0) {
+        throw new Error(`更新包 V2 客户端核心缺失: packages/core/${segs.join('/')}`);
+      }
+    }
+  }
 }
 
 function verifyArchiveSha256(buf, expectedSha256) {
@@ -981,6 +1019,14 @@ function runCommandAsync(cmd, args, { cwd, timeoutMs = 120_000, windowsVerbatimA
   });
 }
 
+function assertNotSymlinkPath(p) {
+  if (!fs.existsSync(p)) return;
+  const lst = fs.lstatSync(p);
+  if (lst.isSymbolicLink()) {
+    throw new Error(`更新器拒绝跟随符号链接/Junction：${p}`);
+  }
+}
+
 function copyTreeCountSync(src, dst, opts = {}) {
   let count = 0;
   const countWrap = (p) => {
@@ -989,7 +1035,9 @@ function copyTreeCountSync(src, dst, opts = {}) {
   };
   const walkAndCount = (s, d) => {
     if (!countWrap(s)) return;
-    const st = fs.statSync(s);
+    const st = fs.lstatSync(s);
+    if (st.isSymbolicLink()) return;
+    assertNotSymlinkPath(d);
     if (st.isDirectory()) {
       fs.mkdirSync(d, { recursive: true });
       for (const entry of fs.readdirSync(s, { withFileTypes: true })) {
@@ -1000,6 +1048,7 @@ function copyTreeCountSync(src, dst, opts = {}) {
     if (st.isFile()) {
       if (opts.preserveExisting && fs.existsSync(d)) return;
       fs.mkdirSync(path.dirname(d), { recursive: true });
+      assertNotSymlinkPath(path.dirname(d));
       fs.copyFileSync(s, d);
       count += 1;
     }
@@ -1044,6 +1093,13 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
   const dstCoreRoot = fs.existsSync(path.join(dstMonorepoRoot, 'packages', 'core'))
     ? path.join(dstMonorepoRoot, 'packages', 'core')
     : '';
+  // 若更新包已切换为 V2 薄入口，但本地目录缺少 packages/core，则立刻中止并指引按整仓迁移，防止覆盖变砖
+  const incomingBridgeText = fs.existsSync(path.join(bridgeRoot, 'src', 'bridge.js'))
+    ? fs.readFileSync(path.join(bridgeRoot, 'src', 'bridge.js'), 'utf8')
+    : '';
+  if (incomingBridgeText.includes('bridge-core.js') && (!srcCoreRoot || !dstCoreRoot)) {
+    throw new Error('当前安装目录缺少共享核心 packages/core，无法直接覆写 V2.0.0 薄入口；请按 docs/V2.0.0升级与魔改迁移指南.md 或 MIGRATION_FROM_LEGACY.md 以整仓结构迁移');
+  }
   const hasRootPkg = fs.existsSync(path.join(dstMonorepoRoot, 'package.json'))
     && fs.existsSync(path.join(srcMonorepoRoot, 'package.json'));
 
@@ -1060,107 +1116,161 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     && corePkgOk
     && rootPkgOk;
 
-  const isSensitiveOrRuntimePath = (normPath, baseName) => (
-    normPath.includes('/node_modules')
-    || normPath.endsWith('.tmp')
-    || normPath.includes('.bak')
-    || baseName === 'config.json'
-    || normPath.endsWith('/state') || normPath.includes('/state/')
-    || normPath.endsWith('/data') || normPath.includes('/data/')
-    || normPath.endsWith('/logs') || normPath.includes('/logs/')
-    || baseName === '.client-token'
-    || baseName === '.client-pid'
-    || baseName === 'webview2loader.dll'
-  );
-  const filterBridge = (p) => {
-    const norm = p.replace(/\\/g, '/').toLowerCase();
-    return !isSensitiveOrRuntimePath(norm, path.basename(norm));
+  // 仅对相对于同步根路径的段落做过滤，彻底避免安装路径本身含 D:\Data\... / D:\Logs\... 时误跳过备份与回滚
+  const isSensitiveOrRuntimeRelPath = (relNorm, baseName) => {
+    const segs = relNorm ? relNorm.split('/').filter(Boolean) : [];
+    const hasDir = (name) => segs.includes(name);
+    return (
+      hasDir('node_modules')
+      || baseName.endsWith('.tmp')
+      || baseName.includes('.bak')
+      || baseName === 'config.json'
+      || hasDir('state')
+      || hasDir('data')
+      || hasDir('logs')
+      || baseName === '.client-token'
+      || baseName === '.client-pid'
+      || baseName === 'webview2loader.dll'
+    );
   };
-  const filterClient = (p) => {
-    const norm = p.replace(/\\/g, '/').toLowerCase();
-    const base = path.basename(norm);
-    if (isSensitiveOrRuntimePath(norm, base)) return false;
-    if (norm.includes('/browser-profile') || norm.includes('/client-profile') || norm.includes('/webview2-profile')) return false;
-    if (norm.endsWith('.log') || norm.endsWith('.exe') || norm.endsWith('.dll') || base === 'settings.json') return false;
+  const makeRelFilter = (baseDir, kind = 'bridge') => (p) => {
+    const rel = path.relative(baseDir, p).replace(/\\/g, '/').toLowerCase();
+    if (!rel || rel === '.') return true;
+    const base = path.basename(rel);
+    if (isSensitiveOrRuntimeRelPath(rel, base)) return false;
+    if (kind === 'client') {
+      const segs = rel.split('/').filter(Boolean);
+      if (segs.includes('browser-profile') || segs.includes('client-profile') || segs.includes('webview2-profile')) return false;
+      if (base.endsWith('.log') || base.endsWith('.exe') || base.endsWith('.dll') || base === 'settings.json' || base === 'ui.custom.html') return false;
+    }
     return true;
   };
 
   // 单一真源 SYNC_MANIFEST：备份快照与目标写入同源同步，彻底消除清单分裂
+  const coreWillSync = Boolean(srcCoreRoot && dstCoreRoot && path.resolve(srcCoreRoot) !== path.resolve(bridgeRoot, '..'));
   const syncEntries = [
     ...ITEMS_TO_SYNC.map((rel) => ({
       key: `bridge_${rel}`,
       srcPath: path.join(bridgeRoot, rel),
       dstPath: path.join(dstDir, rel),
-      filter: filterBridge,
+      filterKind: 'bridge',
     })),
     {
       key: 'roles',
       srcPath: path.join(bridgeRoot, 'roles'),
       dstPath: path.join(dstDir, 'roles'),
-      filter: filterBridge,
+      filterKind: 'bridge',
       preserveExisting: true,
     },
     {
       key: 'meta',
       srcPath: '',
       dstPath: path.join(dstDir, INSTALL_META_FILE),
-      filter: filterBridge,
+      filterKind: 'bridge',
       snapshotOnly: true,
     },
     ...(fs.existsSync(path.join(dstEditionDir, 'client')) ? [{
       key: 'client',
       srcPath: path.join(srcEditionDir, 'client'),
       dstPath: path.join(dstEditionDir, 'client'),
-      filter: filterClient,
+      filterKind: 'client',
     }] : []),
     ...(fs.existsSync(path.join(dstEditionDir, 'agy-workspace')) ? [{
       key: 'agy_ws',
       srcPath: path.join(srcEditionDir, 'agy-workspace'),
       dstPath: path.join(dstEditionDir, 'agy-workspace'),
-      filter: filterBridge,
+      filterKind: 'bridge',
     }] : []),
-    ...(srcCoreRoot && dstCoreRoot && path.resolve(srcCoreRoot) !== path.resolve(bridgeRoot, '..') ? [{
+    ...(coreWillSync ? [{
       key: 'core',
       srcPath: srcCoreRoot,
       dstPath: dstCoreRoot,
-      filter: filterBridge,
+      filterKind: 'bridge',
     }] : []),
     ...(hasRootPkg ? [
-      { key: 'root_pkg', srcPath: path.join(srcMonorepoRoot, 'package.json'), dstPath: path.join(dstMonorepoRoot, 'package.json'), filter: filterBridge },
-      { key: 'root_lock', srcPath: path.join(srcMonorepoRoot, 'package-lock.json'), dstPath: path.join(dstMonorepoRoot, 'package-lock.json'), filter: filterBridge },
+      { key: 'root_pkg', srcPath: path.join(srcMonorepoRoot, 'package.json'), dstPath: path.join(dstMonorepoRoot, 'package.json'), filterKind: 'bridge' },
+      { key: 'root_lock', srcPath: path.join(srcMonorepoRoot, 'package-lock.json'), dstPath: path.join(dstMonorepoRoot, 'package-lock.json'), filterKind: 'bridge' },
+      ...(fs.existsSync(path.join(srcMonorepoRoot, 'README.md')) ? [{
+        key: 'root_readme',
+        srcPath: path.join(srcMonorepoRoot, 'README.md'),
+        dstPath: path.join(dstMonorepoRoot, 'README.md'),
+        filterKind: 'bridge',
+      }] : []),
+      ...(fs.existsSync(path.join(srcMonorepoRoot, 'AGENTS.md')) ? [{
+        key: 'root_agents',
+        srcPath: path.join(srcMonorepoRoot, 'AGENTS.md'),
+        dstPath: path.join(dstMonorepoRoot, 'AGENTS.md'),
+        filterKind: 'bridge',
+      }] : []),
+      ...(fs.existsSync(path.join(srcMonorepoRoot, 'docs', 'V2.0.0升级与魔改迁移指南.md')) ? [{
+        key: 'root_v2_guide',
+        srcPath: path.join(srcMonorepoRoot, 'docs', 'V2.0.0升级与魔改迁移指南.md'),
+        dstPath: path.join(dstMonorepoRoot, 'docs', 'V2.0.0升级与魔改迁移指南.md'),
+        filterKind: 'bridge',
+      }] : []),
+      ...(fs.existsSync(path.join(srcMonorepoRoot, 'tools')) ? [{
+        key: 'root_tools',
+        srcPath: path.join(srcMonorepoRoot, 'tools'),
+        dstPath: path.join(dstMonorepoRoot, 'tools'),
+        filterKind: 'bridge',
+      }] : []),
+    ] : []),
+  ];
+
+  // V2.0.0 架构合并后需清理的 v1.x 幽灵旧文件（仅当对应目录已纳入本轮备份且新核心就位时才删，失败 100% 回滚）
+  const obsoleteCleanupPairs = [
+    [path.join(dstDir, 'src', 'message-pipeline.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'message-pipeline.js') : ''],
+    [path.join(dstDir, 'src', 'api', 'routes', 'system-routes.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'api', 'routes', 'system-routes.js') : ''],
+    [path.join(dstEditionDir, 'client', 'ui.html'), dstCoreRoot ? path.join(dstCoreRoot, 'client', 'ui.html') : ''],
+    ...(coreWillSync ? [
+      [path.join(dstCoreRoot, 'bridge', 'src', 'mind', 'desktop-eye.js'), path.join(dstCoreRoot, 'bridge', 'src', 'bridge-core.js')],
+      [path.join(dstCoreRoot, 'bridge', 'src', 'mind', 'mood-outbox.js'), path.join(dstCoreRoot, 'bridge', 'src', 'bridge-core.js')],
+      [path.join(dstCoreRoot, 'client', 'icon.png'), path.join(dstCoreRoot, 'bridge', 'public', 'icon.png')],
     ] : []),
   ];
 
   // 快照备份旧文件（并记录原本不存在的目标，回滚时同步清理新增残留文件）
   const backupBase = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-rollback-'));
   const backupRecords = [];
+  let preserveBackupOnExit = false;
+  let depsModified = false;
 
   try {
     for (const item of syncEntries) {
       const existedBefore = fs.existsSync(item.dstPath);
       const bakDst = path.join(backupBase, item.key);
+      const dstFilter = makeRelFilter(item.dstPath, item.filterKind);
       if (existedBefore) {
-        copyTreeSafeSync(item.dstPath, bakDst, { filter: item.filter });
+        copyTreeSafeSync(item.dstPath, bakDst, { filter: dstFilter });
       }
-      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore, filter: item.filter });
+      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore, filter: dstFilter });
     }
 
     let updatedFiles = 0;
     for (const item of syncEntries) {
       if (item.snapshotOnly || !item.srcPath || !fs.existsSync(item.srcPath)) continue;
       updatedFiles += copyTreeCountSync(item.srcPath, item.dstPath, {
-        filter: item.filter,
+        filter: makeRelFilter(item.srcPath, item.filterKind),
         preserveExisting: Boolean(item.preserveExisting),
       });
     }
 
-    verifyStagingIntegrity(dstDir);
-    if (typeof meta.verifyInstalled === 'function') {
-      await meta.verifyInstalled(dstDir);
+    // 清理已被新共享核心替代的 v1.x 过期文件，避免用户/AI 误改旧幽灵文件
+    for (const [obsoletePath, replacementPath] of obsoleteCleanupPairs) {
+      if (obsoletePath && replacementPath && fs.existsSync(obsoletePath) && fs.existsSync(replacementPath)) {
+        try { fs.rmSync(obsoletePath, { force: true }); } catch {}
+      }
     }
 
+    verifyStagingIntegrity(dstDir);
+    // 1. 静态语法与结构校验先于 npm install：源码有错绝不改写 node_modules
+    if (typeof meta.verifyStatic === 'function') {
+      await meta.verifyStatic(dstDir);
+    }
+
+    const installCwd = hasRootPkg ? dstMonorepoRoot : dstDir;
     if (!depsUnchanged && !meta.skipNpmInstall) {
-      const installCwd = hasRootPkg ? dstMonorepoRoot : dstDir;
+      depsModified = true;
       const npmArgs = ['install', '--omit=dev', '--no-audit', '--no-fund'];
       const npmRes = process.platform === 'win32'
         ? await runCommandAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"npm.cmd ${npmArgs.join(' ')}"`], {
@@ -1191,6 +1301,11 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
       method,
     };
     fs.writeFileSync(path.join(dstDir, INSTALL_META_FILE), `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+
+    // 2. 依赖与元数据全部就绪后，执行运行期验收（如桥接启动+自定义端口探活）；失败则在删除 backupBase 前自动回滚
+    if (typeof meta.verifyInstalled === 'function') {
+      await meta.verifyInstalled(dstDir);
+    }
     return {
       ok: true,
       method,
@@ -1217,12 +1332,37 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
         rollbackErrors.push(`${path.basename(rec.targetPath)}: ${rbErr?.message ?? rbErr}`);
       }
     }
+    // 若本轮已触发过 npm install 修改了 node_modules，还原旧 lockfile 后自动重装旧依赖树保证旧版可起
+    if (depsModified && !meta.skipNpmInstall && rollbackErrors.length === 0) {
+      try {
+        const rbCwd = hasRootPkg ? dstMonorepoRoot : dstDir;
+        const hasLock = fs.existsSync(path.join(rbCwd, 'package-lock.json'));
+        const rbArgs = [hasLock ? 'ci' : 'install', '--omit=dev', '--no-audit', '--no-fund'];
+        const rbNpm = process.platform === 'win32'
+          ? await runCommandAsync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"npm.cmd ${rbArgs.join(' ')}"`], {
+              cwd: rbCwd,
+              timeoutMs: 180_000,
+              windowsVerbatimArguments: true,
+            })
+          : await runCommandAsync('npm', rbArgs, { cwd: rbCwd, timeoutMs: 180_000 });
+        if (rbNpm.status !== 0) {
+          rollbackErrors.push(`依赖树回滚失败: ${(rbNpm.stderr || rbNpm.stdout || '').slice(0, 160)}`);
+        }
+      } catch (depRbErr) {
+        rollbackErrors.push(`依赖树回滚异常: ${depRbErr?.message ?? depRbErr}`);
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      preserveBackupOnExit = true;
+    }
     const rbSuffix = rollbackErrors.length > 0
-      ? `（⚠️ 部分文件回滚异常: ${rollbackErrors.join('; ')}）`
+      ? `（⚠️ 部分文件回滚异常: ${rollbackErrors.join('; ')}；已保留原版备份目录供手工恢复：${backupBase}）`
       : '（已自动回滚至升级前版本）';
     throw new Error(`${err?.message || err}${rbSuffix}`);
   } finally {
-    try { fs.rmSync(backupBase, { recursive: true, force: true }); } catch {}
+    if (!preserveBackupOnExit) {
+      try { fs.rmSync(backupBase, { recursive: true, force: true }); } catch {}
+    }
   }
 }
 
@@ -1409,8 +1549,18 @@ function assertNotDirtyGitRepo(dstDir) {
       const reason = dirty.error?.message || String(dirty.stderr || '').trim() || `exit ${dirty.status}`;
       throw new Error(`检测到 Git 仓库目录（${dir}）但无法确认工作区状态（${reason}），已拒绝覆盖更新以防丢失你的代码`);
     }
-    if (String(dirty.stdout || '').trim()) {
-      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码（请先 git commit/stash 或用「魔改更新」合并）');
+    const meaningfulDirty = String(dirty.stdout || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .filter((line) => {
+        const rel = line.replace(/^\?\?\s+/, '').replace(/^[A-Z?! ]{1,2}\s+/, '').replace(/^"|"$/g, '').replace(/\\/g, '/');
+        if (/(?:^|\/)\.install-meta\.json$/i.test(rel)) return false;
+        if (/(?:^|\/)backups(?:\/|$)/i.test(rel)) return false;
+        return true;
+      });
+    if (meaningfulDirty.length > 0) {
+      throw new Error('当前处于含未提交修改的 Git 开发目录，已拒绝覆盖更新以防丢失你的代码（请先 git commit/stash 或用「魔改更新」合并；官方未魔改的 Git 克隆推荐直接 git pull 更新）');
     }
     break;
   }
@@ -1424,6 +1574,8 @@ export async function applyLocalArchiveUpdate({
   expectedSha256 = '',
   commitSha = '',
   repo = '',
+  verifyStatic = null,
+  verifyInstalled = null,
 } = {}) {
   const dstDir = path.resolve(codeRoot);
   assertNotDirtyGitRepo(dstDir);
@@ -1454,6 +1606,8 @@ export async function applyLocalArchiveUpdate({
         commitSha: commitSha || localInfo.commitSha,
         repo: repo || localInfo.repo,
         commitMessage: `Local ${archiveType} archive update`,
+        verifyStatic,
+        verifyInstalled,
       },
     });
   } finally {
@@ -1473,6 +1627,7 @@ export async function performOnlineUpdate({
   fetchImpl = fetch,
   skipNpmInstall = false,
   allowInsecure = false,
+  verifyStatic = null,
   verifyInstalled = null,
   proxyUrl = '',
 } = {}) {
@@ -1489,7 +1644,7 @@ export async function performOnlineUpdate({
         bridgeRoot: locateExtractedBridgeRoot(staging, dstDir),
         dstDir,
         method: 'local-staging',
-        meta: { skipNpmInstall, commitMessage: 'Offline staging update', verifyInstalled },
+        meta: { skipNpmInstall, commitMessage: 'Offline staging update', verifyStatic, verifyInstalled },
       });
     }
 
@@ -1558,7 +1713,7 @@ export async function performOnlineUpdate({
       bridgeRoot: locateExtractedBridgeRoot(extractDir, dstDir),
       dstDir,
       method: resolvedMirrorUrl ? 'mirror-archive' : 'github-tarball',
-      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall, verifyInstalled },
+      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall, verifyStatic, verifyInstalled },
     });
   } finally {
     try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}

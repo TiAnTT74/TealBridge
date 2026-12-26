@@ -3,8 +3,9 @@
 
 import { isPokemonSessionActive, readOwnerTips } from '../../disabled-stubs.js';
 import { readDshCredential } from '../../web-search.js';
-import { validateLockedSections } from '../../role-card.js';
+import { validateRoleWithBaseline } from '../../role-card.js';
 import { normalizeMemoryAdapterConfig } from '../../memory/memory-adapter.js';
+import { writeConfigPreservingDpapi } from '../../ops/dpapi-secrets.js';
 
 export function registerMindMemoryGamesRoutes(add, deps) {
   const { log, geminiClient, cfg, fs, path, ROOT, readRoleState, socialV2, api, readJsonSafe, STATE_DIR, atomicWriteJson, validateRoleName, roleFilePath, readConfigObject, writeRoleContent, pending, REASONING_EFFORT_OPTIONS, REASONING_EFFORT_DEFAULT, text, social, appendActivity, reverse, agentTokenOk, v2SessionAllowed, v2ToolEnabled, mind, image, sleep, addInnerThought, getMindState, updateMood, grabGameShot, getDiariesList, hybridMemory, memoryAdapter, setCrossMemoryEnabled, memoryStore, createLayeredShadow, triggerMemoryBackfill, clearInnerThoughts, getDiaryContent, generateDailyDiary, ACTIVITY_LOG, runWorkerPrompt, ROLES_DIR, createCoreSlot } = deps;
@@ -580,10 +581,10 @@ export function registerMindMemoryGamesRoutes(add, deps) {
           const normalized = normalizeMemoryAdapterConfig(mergedRaw);
           cfg.memoryAdapter = normalized;
           const configFile = path.join(ROOT, 'config.json');
-          const file = readConfigObject(configFile);
-          file.memoryAdapter = normalized;
           try {
-            atomicWriteJson(configFile, file);
+            writeConfigPreservingDpapi(configFile, (disk) => {
+              disk.memoryAdapter = { ...normalized };
+            });
           } catch (error) {
             sendJson({ ok: false, error: `配置保存失败：${error?.message ?? error}` }, 500);
             return;
@@ -950,39 +951,41 @@ export function registerMindMemoryGamesRoutes(add, deps) {
             const id = String(body.id || '');
             const action = String(body.action || '');
             if (!['approve', 'rework', 'reject'].includes(action)) { sendJson({ ok: false, error: 'action 只能是 approve/rework/reject' }, 400); return; }
-            const draft = mind.wishes.actPersonaDraft(id, action, String(body.note || ''));
-            if (!draft) { sendJson({ ok: false, error: '草稿不存在或已裁决过' }, 404); return; }
             if (action !== 'approve') {
+              const draft = mind.wishes.actPersonaDraft(id, action, String(body.note || ''));
+              if (!draft) { sendJson({ ok: false, error: '草稿不存在或已裁决过' }, 404); return; }
               log(`[人设申请] ${action === 'rework' ? '返工' : '拒绝'}《${draft.title}》`);
               sendJson({ ok: true, draft });
               return;
             }
-            // 批准：先备份现版，再做片段替换（before 必须仍然原样存在，否则失败留待手工）
+            const pendingDraft = (mind.wishes.listPersonaDrafts?.() || []).find((d) => d && d.id === id && d.status === 'pending');
+            if (!pendingDraft) { sendJson({ ok: false, error: '草稿不存在或已裁决过' }, 404); return; }
             try {
-              const roleName = draft.targetFile;
+              const roleName = pendingDraft.targetFile;
               const roleFile = roleFilePath(validateRoleName(roleName));
               if (!fs.existsSync(roleFile)) throw new Error(`人格文件不存在：roles/${roleName}.md`);
               const content = fs.readFileSync(roleFile, 'utf8');
+              if (pendingDraft.before && !content.includes(pendingDraft.before)) {
+                throw new Error('原文片段已不在现版人设里（可能人设改过版），为防错位没有落盘，请手工处理');
+              }
+              const next = pendingDraft.before ? content.replace(pendingDraft.before, pendingDraft.after) : content + '\n\n' + pendingDraft.after;
+              const baselineFile = path.join(STATE_DIR, 'role-contract-baseline.json');
+              const lockCheck = validateRoleWithBaseline({ baselineFile, roleName, beforeText: content, afterText: next });
+              if (!lockCheck.ok) {
+                throw new Error(`触碰了人设卡锁定区（${lockCheck.violations.join('、')}），禁止覆盖核心契约段`);
+              }
               const backupDir = path.join(ROLES_DIR, 'backup');
               fs.mkdirSync(backupDir, { recursive: true });
               const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
               fs.writeFileSync(path.join(backupDir, `${roleName}.${stamp}.md`), content, 'utf8');
-              if (draft.before && !content.includes(draft.before)) {
-                throw new Error('原文片段已不在现版人设里（可能人设改过版），为防错位没有落盘，请手工处理');
-              }
-              const next = draft.before ? content.replace(draft.before, draft.after) : content + '\n\n' + draft.after;
-              const lockCheck = validateLockedSections(content, next);
-              if (!lockCheck.ok) {
-                throw new Error(`触碰了人设卡锁定区（${lockCheck.violations.join('、')}），禁止覆盖核心契约段`);
-              }
               writeRoleContent(roleName, next);
+              const draft = mind.wishes.actPersonaDraft(id, 'approve', String(body.note || ''));
               const applied = mind.wishes.markPersonaDraftApplied(draft.id, true);
               log(`[人设申请] 已批准并应用《${draft.title}》→ roles/${roleName}.md（原版备份于 roles/backup/）`);
               sendJson({ ok: true, draft: applied, applied: true });
             } catch (error) {
-              mind.wishes.markPersonaDraftApplied(draft.id, false);
-              log(`[人设申请] 应用失败《${draft.title}》: ${error?.message ?? error}`);
-              sendJson({ ok: false, error: `已批准但应用失败：${error?.message ?? error}` }, 500);
+              log(`[人设申请] 校验或应用失败《${pendingDraft.title}》: ${error?.message ?? error}`);
+              sendJson({ ok: false, error: `批准拦截：${error?.message ?? error}` }, 400);
             }
             return;
           }

@@ -28,6 +28,12 @@ if (!runtimePathsFile) {
   throw new Error(`[sidecar] 未找到 runtime-paths.js (checked under ${bridgeDir})`);
 }
 const { ensureRuntimeInitialized, resolveDataDir, setCodeRoot } = await import(pathToFileURL(runtimePathsFile).href);
+const dpapiSecretsFile = [
+  path.join(bridgeDir, 'packages', 'core', 'bridge', 'src', 'ops', 'dpapi-secrets.js'),
+  path.join(bridgeDir, 'src', 'ops', 'dpapi-secrets.js'),
+  path.resolve(bridgeDir, '..', '..', 'packages', 'core', 'bridge', 'src', 'ops', 'dpapi-secrets.js'),
+].find((p) => fs.existsSync(p));
+const dpapiMod = dpapiSecretsFile ? await import(pathToFileURL(dpapiSecretsFile).href).catch(() => null) : null;
 
 setCodeRoot(bridgeDir);
 
@@ -99,9 +105,12 @@ function readBridgePort() {
 function readBridgeConsoleToken() {
   for (const d of readCandidateDataDirs()) {
     try {
-      const cfg = JSON.parse(fs.readFileSync(path.join(d, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
+      const cfgPath = path.join(d, 'config.json');
+      const cfg = dpapiMod?.readConfigDecryptedSync
+        ? dpapiMod.readConfigDecryptedSync(cfgPath)
+        : JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
       const t = String(cfg?.consoleToken || '').trim();
-      if (t.length >= 16) return t;
+      if (/^[A-Za-z0-9_-]{16,128}$/.test(t)) return t;
     } catch {}
     try {
       const t = fs.readFileSync(path.join(d, 'state', 'console-token'), 'utf8').trim();

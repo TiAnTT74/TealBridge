@@ -6,17 +6,12 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { resolveDataDir } from './runtime-paths.js';
+import { readConfigDecryptedSync, isDpapiCiphertext } from './ops/dpapi-secrets.js';
 
 const DATA_DIR = resolveDataDir();
 
 function getConfig() {
-  try {
-    let text = fs.readFileSync(path.join(DATA_DIR, 'config.json'), 'utf8');
-    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-    return JSON.parse(text);
-  } catch {
-    return {};
-  }
+  return readConfigDecryptedSync(path.join(DATA_DIR, 'config.json'));
 }
 
 function readConsoleToken() {
@@ -36,11 +31,12 @@ function getHostConfig() {
   const c = getConfig();
   const ob = { ...(c.snowluma ?? {}), ...(c.onebot ?? {}) };
   const httpUrl = String(ob.httpUrl ?? '').trim().replace(/\/+$/, '');
+  const rawToken = String(ob.httpAccessToken || ob.accessToken || '').trim();
   return {
     mode: ob.mode || 'ws-reverse',
     wsUrl: ob.wsUrl || 'ws://127.0.0.1:3001',
     httpUrl,
-    token: ob.httpAccessToken || ob.accessToken || '',
+    token: isDpapiCiphertext(rawToken) ? '' : rawToken,
     consolePort: Number(c.consolePort) || 3100,
   };
 }

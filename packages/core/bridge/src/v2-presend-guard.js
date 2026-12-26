@@ -1,5 +1,37 @@
 // 二代仿真模式：入口合包防抖顺延 + 发送前轻检（每轮最多拦一次、只盯同人/私聊/@）+ 群聊插话自动引用锚定。
-import { looksLikeUnfinished } from './v2-wait.js';
+import { looksLikeUnfinished, estimateTrpCompletion } from './v2-wait.js';
+
+/** 统计近 45 秒内对方连发消息条数（爆发度），用于自适应拉宽合批窗口。 */
+export function computeBurstiness45s(st, now = Date.now()) {
+  const list = [...(Array.isArray(st?.recentMessages) ? st.recentMessages : []), ...(Array.isArray(st?.unread) ? st.unread : [])];
+  if (!list.length) return 0;
+  const cutoff = now - 45_000;
+  const seen = new Set();
+  let count = 0;
+  for (const m of list) {
+    if (!m || m.isSelf) continue;
+    const t = Number(m.time || 0);
+    if (t < cutoff) continue;
+    const k = m.seq ?? m.messageId ?? `${t}:${m.userId || ''}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    count += 1;
+  }
+  return count;
+}
+
+/** U1 防骚扰：统计当前会话末尾机器人连续发出而用户尚未回复的条数。 */
+export function computeUnansweredStreak(messages = []) {
+  if (!Array.isArray(messages) || !messages.length) return 0;
+  let streak = 0;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (!m) continue;
+    if (m.isSelf) streak += 1;
+    else break;
+  }
+  return streak;
+}
 
 /**
  * 生成当前回合的幂等指纹（与 bridge.js 中 runMindAfterResponse 口径一致）。
@@ -39,17 +71,26 @@ export function computeBatchTiming({ key, st, wakeCfg, privateBatchEnabled = tru
   const maxPrivateMs = Math.max(baseMs, Number(wakeCfg?.maxPrivateBatchWindowMs) || 12000);
   const maxMs = isPrivate ? maxPrivateMs : maxGroupMs;
 
+  const trp = estimateTrpCompletion(incomingPlain);
+  const burst = computeBurstiness45s(st, now);
   let initialMs = isFastTrack ? Math.min(baseMs, 500) : baseMs;
-  if (!isFastTrack && looksLikeUnfinished(incomingPlain)) {
-    initialMs = Math.min(maxMs, initialMs + 1500);
+  if (!isFastTrack) {
+    if (trp.unfinished) {
+      const extra = trp.pTrp < 0.2 ? 2200 : 1500;
+      initialMs = Math.min(maxMs, initialMs + extra);
+    }
+    if (burst >= 3) {
+      initialMs = Math.min(maxMs, initialMs + Math.min(1800, (burst - 2) * 500));
+    }
   }
+  const holdAcrossInterjection = !isPrivate && !isFastTrack && trp.unfinished;
 
-  return { baseMs, maxMs, initialMs };
+  return { baseMs, maxMs, initialMs, trp, burst, holdAcrossInterjection };
 }
 
 /**
- * 定时器已在倒计时时，同一说话人（或私聊）连续发话可温和顺延触发时刻，带上限防饥饿。
- * 返回新的触发时间戳（ms）；不需要顺延则返回 null。
+ * 定时器已在倒计时时，同一说话人（或私聊）连续发话可温和顺延触发时刻，带上限防饥饿；
+ * 若群聊中触发者在等半截话（holdAcrossInterjection），他人中途插嘴也温和顺延防打断原发言人。
  */
 export function computeSlideFireAt({ key, st, wakeCfg, privateBatchEnabled = true, incomingUserId, incomingPlain, now = Date.now() }) {
   if (!st || !st.pendingWakeTimer || st.pendingWakeFastTrack) return null;
@@ -57,14 +98,18 @@ export function computeSlideFireAt({ key, st, wakeCfg, privateBatchEnabled = tru
   if (isPrivate && privateBatchEnabled === false) return null;
   const sameSpeaker = incomingUserId && st.pendingWakeTriggerUserId
     && String(incomingUserId) === String(st.pendingWakeTriggerUserId);
-  if (!isPrivate && !sameSpeaker) return null;
+  const holdInterject = !isPrivate && !sameSpeaker && st.pendingWakeHoldAcrossInterjection === true;
+  if (!isPrivate && !sameSpeaker && !holdInterject) return null;
 
   const startedAt = Number(st.pendingWakeStartedAt) || now;
   const maxMs = Number(st.pendingWakeMaxMs) || (isPrivate ? 12000 : 7500);
   const capAt = startedAt + maxMs;
 
   const extendBaseMs = Math.max(500, Number(wakeCfg?.batchExtendMs) || 1500);
-  const extendMs = looksLikeUnfinished(incomingPlain) ? Math.max(extendBaseMs, 2500) : extendBaseMs;
+  const trp = estimateTrpCompletion(incomingPlain);
+  const extendMs = holdInterject
+    ? Math.min(extendBaseMs, 1200)
+    : (trp.unfinished ? Math.max(extendBaseMs, trp.pTrp < 0.2 ? 2800 : 2500) : extendBaseMs);
   const targetFireAt = Math.min(capAt, now + extendMs);
   const curFireAt = Number(st.pendingWakeFireAt) || 0;
   if (targetFireAt <= Math.max(now + 150, curFireAt + 100)) return null;

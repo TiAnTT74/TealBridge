@@ -1932,8 +1932,8 @@ button:active:not(:disabled) {
         <div><label>反向 WS 挂载路径</label><input id="obReversePath" type="text" placeholder="/onebot/v11/ws"></div>
         <div><label>正向 WS 地址</label><input id="obWsUrl" type="text" placeholder="ws://127.0.0.1:3001"></div>
         <div><label>HTTP API 地址（可选）</label><input id="obHttpUrl" type="text" placeholder="http://127.0.0.1:3000"></div>
-        <div><label>Access Token（可选）</label><input id="obToken" type="password" autocomplete="new-password" placeholder="留空表示不校验 Token"></div>
-        <div><label>HTTP Token（仅双通道不同密钥时填）</label><input id="obHttpToken" type="password" autocomplete="new-password" placeholder="通常留空即可"></div>
+        <div><label>Access Token（可选）</label><input id="obToken" type="password" autocomplete="new-password" placeholder="留空表示不校验 Token"><label style="display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:400;color:var(--muted)"><input id="obClearToken" type="checkbox" style="width:auto"> 保存时清除已存 Access Token</label></div>
+        <div><label>HTTP Token（仅双通道不同密钥时填）</label><input id="obHttpToken" type="password" autocomplete="new-password" placeholder="通常留空即可"><label style="display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:400;color:var(--muted)"><input id="obClearHttpToken" type="checkbox" style="width:auto"> 保存时清除已存 HTTP Token</label></div>
       </div>
       <div class="row" style="margin-top:8px;gap:10px;flex-wrap:wrap;align-items:center;">
         <div class="meta" id="obReverseCopyBox">反向 WS 填写地址：<code id="obReverseFullUrl">ws://127.0.0.1:3100/onebot/v11/ws</code></div>
@@ -11630,8 +11630,12 @@ async function loadOneBotWizard() {
     setVal('obReversePath', cur.reversePath || '/onebot/v11/ws');
     setVal('obWsUrl', cur.wsUrl || 'ws://127.0.0.1:3001');
     setVal('obHttpUrl', cur.httpUrl || '');
-    setVal('obToken', cur.accessToken || '');
-    setVal('obHttpToken', cur.httpAccessToken || '');
+    setVal('obToken', '');
+    setVal('obHttpToken', '');
+    const obTokEl = document.getElementById('obToken');
+    if (obTokEl) obTokEl.placeholder = cur.hasAccessToken ? `已配置（${cur.accessTokenMasked || '****'}，留空保持不变）` : '留空表示不校验 Token';
+    const obHttpTokEl = document.getElementById('obHttpToken');
+    if (obHttpTokEl) obHttpTokEl.placeholder = cur.hasHttpAccessToken ? `已配置（${cur.httpAccessTokenMasked || '****'}，留空保持不变）` : '通常留空即可';
     const tiq = document.getElementById('obTokenInQuery');
     if (tiq && !tiq.dataset.dirty) tiq.checked = Boolean(cur.tokenInQuery);
     updateReverseCopyText();
@@ -11702,6 +11706,8 @@ function readWizardPayload() {
     httpUrl: document.getElementById('obHttpUrl')?.value || '',
     accessToken: document.getElementById('obToken')?.value || '',
     httpAccessToken: document.getElementById('obHttpToken')?.value || '',
+    clearAccessToken: Boolean(document.getElementById('obClearToken')?.checked),
+    clearHttpAccessToken: Boolean(document.getElementById('obClearHttpToken')?.checked),
     tokenInQuery: Boolean(document.getElementById('obTokenInQuery')?.checked),
   };
 }
@@ -11728,6 +11734,8 @@ document.getElementById('obBtnSave')?.addEventListener('click', async () => {
       const el = document.getElementById(id);
       if (el) delete el.dataset.dirty;
     });
+    const clrA = document.getElementById('obClearToken'); if (clrA) clrA.checked = false;
+    const clrH = document.getElementById('obClearHttpToken'); if (clrH) clrH.checked = false;
     msg.textContent = r.transport?.connected
       ? '✅ 已保存并立即连上！'
       : (r.onebot?.mode === 'ws-reverse' ? '✅ 已保存反向 WS 配置，等待机器人框架连入即可' : '✅ 已保存（正在后台重试连接）');

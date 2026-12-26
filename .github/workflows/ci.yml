@@ -49,17 +49,34 @@ jobs:
           for (const htmlFile of [
             'pure-agy/bridge/public/console.html',
             'pure-dsh/bridge/public/console.html',
-            'pure-agy/client/ui.html',
-            'pure-dsh/client/ui.html',
+            'packages/core/client/ui.html',
           ]) {
+            if (!fs.existsSync(htmlFile)) {
+              throw new Error(`Missing required HTML file: ${htmlFile}`);
+            }
             const html = fs.readFileSync(htmlFile, 'utf8');
             let idx = 0;
-            for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)) {
+            for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
+              const attrs = m[1] || '';
+              if (/type\s*=\s*["']application\/json["']/i.test(attrs)) continue;
               idx += 1;
-              if (!m[1].trim()) continue;
-              new vm.Script(m[1], { filename: `${htmlFile}:script${idx}` });
+              if (!m[2].trim()) continue;
+              new vm.Script(m[2], { filename: `${htmlFile}:script${idx}` });
             }
             console.log(`OK HTML scripts (${idx}): ${htmlFile}`);
+          }
+
+          const { execFileSync } = require('node:child_process');
+          for (const extJs of [
+            'packages/core/bridge/public/console-ui-kit.js',
+            'packages/core/bridge/public/core-memory.js',
+            'packages/core/bridge/public/memory-star.js',
+          ]) {
+            if (!fs.existsSync(extJs)) {
+              throw new Error(`Missing required console JS file: ${extJs}`);
+            }
+            execFileSync(process.execPath, ['--check', extJs], { stdio: 'inherit' });
+            console.log(`OK external JS: ${extJs}`);
           }
 
           const mdFiles = [];

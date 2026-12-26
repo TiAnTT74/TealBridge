@@ -4,6 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 function norm(v) {
   let s = 0;
@@ -12,16 +13,20 @@ function norm(v) {
   return s > 0 ? s : 1;
 }
 
-/** 预归一化：加载时将向量转换为单位向量，存入 Float64Array，检索时只需纯点积 */
+/** 预归一化：加载时将向量转换为单位向量，存入 Float64Array，检索时只需纯点积并释放原数组省内存 */
 function preNormalize(items) {
   for (const it of items) {
-    if (it._unit) continue;
+    if (it._unit) {
+      if (it.embedding) delete it.embedding;
+      continue;
+    }
     const e = it.embedding;
     if (!Array.isArray(e) || !e.length) continue;
     const n = norm(e);
     const u = new Float64Array(e.length);
     for (let i = 0; i < e.length; i++) u[i] = e[i] / n;
     it._unit = u;
+    delete it.embedding;
   }
 }
 
@@ -185,37 +190,105 @@ export class VectorStore {
    */
   loadItems(filePath) {
     if (!fs.existsSync(filePath)) return [];
+    const sha1Buf = (b) => crypto.createHash('sha1').update(b).digest('hex');
+    const readRangeSync = (fd, start, len) => {
+      if (len <= 0) return Buffer.alloc(0);
+      const out = Buffer.allocUnsafe(len);
+      let got = 0;
+      while (got < len) {
+        const n = fs.readSync(fd, out, got, len - got, start + got);
+        if (n <= 0) break;
+        got += n;
+      }
+      return got === len ? out : out.subarray(0, got);
+    };
+    const buildAnchorsFromBuf = (buf, consumedSize) => {
+      const headLen = Math.min(512, consumedSize);
+      const tailLen = Math.min(256, consumedSize);
+      const tailStart = Math.max(0, consumedSize - tailLen);
+      return {
+        headLen,
+        headHash: headLen > 0 ? sha1Buf(buf.subarray(0, headLen)) : '',
+        tailStart,
+        tailLen,
+        tailHash: tailLen > 0 ? sha1Buf(buf.subarray(tailStart, tailStart + tailLen)) : '',
+      };
+    };
     try {
       const stat = fs.statSync(filePath);
       const cached = this.cache.get(filePath);
-      if (cached && cached.mtime === stat.mtimeMs) {
+      if (
+        cached
+        && cached.mtime === stat.mtimeMs
+        && cached.size === stat.size
+        && cached.ino === stat.ino
+        && cached.dev === stat.dev
+      ) {
         return cached.items;
       }
 
-      // 增量路径：文件变长且缓存里有完整行边界 → 只解析尾巴
-      if (cached && cached.items.length && cached.size > 0 && stat.size > cached.size) {
-        const tailBuf = fs.readFileSync(filePath).subarray(cached.size);
-        const lastNl = tailBuf.lastIndexOf(0x0a);
-        if (lastNl >= 0) {
-          const added = [];
-          for (const line of tailBuf.subarray(0, lastNl).toString('utf8').split('\n')) {
-            const s = line.trim();
-            if (!s) continue;
-            try {
-              const obj = JSON.parse(s);
-              if (obj && Array.isArray(obj.embedding)) added.push(obj);
-            } catch {}
+      // 增量路径：仅当文件身份 (dev/ino) 一致、且文件头部与上次结尾锚点指纹均未变化时，才按字节偏移只读新增尾巴；
+      // 否则（如 deleteFact 原子重写后又追加到比旧 size 更大）一律走全量重载，彻底杜绝已删旧向量幽灵复活。
+      if (
+        cached
+        && cached.items.length
+        && cached.size > 0
+        && stat.size > cached.size
+        && cached.ino === stat.ino
+        && cached.dev === stat.dev
+      ) {
+        const fd = fs.openSync(filePath, 'r');
+        try {
+          const curHead = readRangeSync(fd, 0, cached.headLen || 0);
+          const curTail = readRangeSync(fd, cached.tailStart || 0, cached.tailLen || 0);
+          const prefixUnchanged = curHead.length === (cached.headLen || 0)
+            && curTail.length === (cached.tailLen || 0)
+            && sha1Buf(curHead) === cached.headHash
+            && sha1Buf(curTail) === cached.tailHash;
+
+          if (prefixUnchanged) {
+            const delta = stat.size - cached.size;
+            const sliceBuf = readRangeSync(fd, cached.size, delta);
+            const lastNl = sliceBuf.lastIndexOf(0x0a);
+            if (lastNl >= 0) {
+              const added = [];
+              for (const line of sliceBuf.subarray(0, lastNl).toString('utf8').split('\n')) {
+                const s = line.trim();
+                if (!s) continue;
+                try {
+                  const obj = JSON.parse(s);
+                  if (obj && Array.isArray(obj.embedding)) added.push(obj);
+                } catch {}
+              }
+              preNormalize(added);
+              const items = added.length ? cached.items.concat(added) : cached.items;
+              const newSize = cached.size + lastNl + 1;
+              const newTailLen = Math.min(256, newSize);
+              const newTailStart = Math.max(0, newSize - newTailLen);
+              const newTailBuf = readRangeSync(fd, newTailStart, newTailLen);
+              this.cache.set(filePath, {
+                mtime: stat.mtimeMs,
+                size: newSize,
+                ino: stat.ino,
+                dev: stat.dev,
+                headLen: cached.headLen,
+                headHash: cached.headHash,
+                tailStart: newTailStart,
+                tailLen: newTailBuf.length,
+                tailHash: sha1Buf(newTailBuf),
+                items,
+              });
+              return items;
+            }
+            // 没有完整的追加行（写了一半）：先用旧数据，下次再看
+            return cached.items;
           }
-          preNormalize(added);
-          const items = added.length ? cached.items.concat(added) : cached.items;
-          this.cache.set(filePath, { mtime: stat.mtimeMs, size: cached.size + lastNl + 1, items });
-          return items;
+        } finally {
+          fs.closeSync(fd);
         }
-        // 没有完整的追加行（写了一半）：先用旧数据，下次再看
-        return cached.items;
       }
 
-      // 全量路径：首次加载，或文件被重写/变短
+      // 全量路径：首次加载，或文件被原子替换/重写/变短/锚点不一致
       const buf = fs.readFileSync(filePath);
       const items = [];
       for (const line of buf.toString('utf8').split('\n')) {
@@ -229,7 +302,16 @@ export class VectorStore {
       preNormalize(items);
       // 只把"最后一条完整行"的结尾记为下次的起点，避免半行被当成已消费
       const lastNl = buf.lastIndexOf(0x0a);
-      this.cache.set(filePath, { mtime: stat.mtimeMs, size: lastNl >= 0 ? lastNl + 1 : 0, items });
+      const consumedSize = lastNl >= 0 ? lastNl + 1 : 0;
+      const anchors = buildAnchorsFromBuf(buf, consumedSize);
+      this.cache.set(filePath, {
+        mtime: stat.mtimeMs,
+        size: consumedSize,
+        ino: stat.ino,
+        dev: stat.dev,
+        ...anchors,
+        items,
+      });
       return items;
     } catch {
       return [];

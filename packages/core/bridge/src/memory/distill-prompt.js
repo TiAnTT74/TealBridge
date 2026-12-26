@@ -10,6 +10,7 @@
 import { isNamingRestatement } from './index.js';
 import { formatLocalDate, formatLocalDateTime } from './distill.js';
 import { extractBalancedJsonArray } from '../style-learner.js';
+import { verifyScribeEntry } from '../mind/scribe-guard.js';
 
 const STATUS_PREFIX = {
   planned: '【计划】',
@@ -224,7 +225,13 @@ export function parseDistillEntries(text, {
         }
       }
       const rawQuote = typeof x.quote === 'string' ? x.quote.trim().slice(0, 200) : '';
-      const quoteVerified = rawQuote.length >= 4 && (!sourceTranscript || verifyQuoteInSource(rawQuote, sourceTranscript));
+      const scribeVerdict = (sourceTranscript && rawQuote.length >= 4)
+        ? verifyScribeEntry({ text: textOut, quote: rawQuote, transcript: sourceTranscript })
+        : { ok: true, quoteVerified: rawQuote.length >= 4 && (!sourceTranscript || verifyQuoteInSource(rawQuote, sourceTranscript)) };
+      if (!scribeVerdict.ok && (scribeVerdict.reason === 'negation_flip' || scribeVerdict.reason === 'hypothetical_flip')) {
+        return null;
+      }
+      const quoteVerified = Boolean(scribeVerdict.quoteVerified);
       const quote = quoteVerified ? rawQuote : '';
       const rawContext = extractRawContextAroundQuote(chunk, quote || rawQuote, textOut, { maxChars: 240 });
       const rawSupersedes = typeof x.supersedes === 'string' ? x.supersedes.trim().slice(0, 80) : '';
@@ -256,5 +263,6 @@ export function parseDistillEntries(text, {
         targetUser,
         createdAt: entryCreatedAt,
       };
-    });
+    })
+    .filter(Boolean);
 }

@@ -10,7 +10,43 @@ export class MemoryFilesStore {
     this.factsFile = path.join(dataDir, 'facts.jsonl');
     this.peopleFile = path.join(dataDir, 'people.jsonl');
     this.progressFile = path.join(dataDir, 'extract-progress.json');
+    this._lineCountCache = new Map();
     this.ensureDir();
+  }
+
+  _countLinesFast(filePath) {
+    if (!fs.existsSync(filePath)) return 0;
+    const st = fs.statSync(filePath);
+    if (st.size === 0) return 0;
+    const cached = this._lineCountCache.get(filePath);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      return cached.count;
+    }
+    const chunk = Buffer.allocUnsafe(65536);
+    const fd = fs.openSync(filePath, 'r');
+    let count = 0;
+    let lastByte = 0x0a;
+    let nonEmptyLine = false;
+    try {
+      let n;
+      while ((n = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) {
+        for (let i = 0; i < n; i++) {
+          const b = chunk[i];
+          if (b === 0x0a) {
+            if (nonEmptyLine) count++;
+            nonEmptyLine = false;
+          } else if (b !== 0x0d && b !== 0x20 && b !== 0x09) {
+            nonEmptyLine = true;
+          }
+          lastByte = b;
+        }
+      }
+      if (nonEmptyLine && lastByte !== 0x0a) count++;
+    } finally {
+      fs.closeSync(fd);
+    }
+    this._lineCountCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, count });
+    return count;
   }
 
   ensureDir() {
@@ -75,17 +111,13 @@ export class MemoryFilesStore {
     });
   }
 
-  /** 读取历史容量统计 */
+  /** 读取历史容量统计（分块计行 + mtime 缓存，避免把几十 MB JSONL 整份读成字符串） */
   getStats() {
     let factsCount = 0;
     let peopleCount = 0;
     try {
-      if (fs.existsSync(this.factsFile)) {
-        factsCount = fs.readFileSync(this.factsFile, 'utf8').split('\n').filter(Boolean).length;
-      }
-      if (fs.existsSync(this.peopleFile)) {
-        peopleCount = fs.readFileSync(this.peopleFile, 'utf8').split('\n').filter(Boolean).length;
-      }
+      factsCount = this._countLinesFast(this.factsFile);
+      peopleCount = this._countLinesFast(this.peopleFile);
     } catch {}
     return { factsCount, peopleCount };
   }
@@ -131,8 +163,17 @@ export class MemoryFilesStore {
       delete copy._unit;
       return JSON.stringify(copy);
     });
-    fs.writeFileSync(this.factsFile, lines.join('\n') + (lines.length ? '\n' : ''), 'utf8');
-    return true;
+    const tmp = `${this.factsFile}.tmp.${process.pid}.${Date.now()}`;
+    try {
+      fs.writeFileSync(tmp, lines.join('\n') + (lines.length ? '\n' : ''), 'utf8');
+      fs.renameSync(tmp, this.factsFile);
+      this._lineCountCache.delete(this.factsFile);
+      return true;
+    } catch (e) {
+      try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+      console.error(`[MemoryStore] 原子删除事实失败:`, e);
+      return false;
+    }
   }
 
   listPeople({ limit = 100, query = '' } = {}) {

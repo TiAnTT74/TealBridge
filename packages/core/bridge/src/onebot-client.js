@@ -1097,14 +1097,19 @@ export class OneBotClient extends EventEmitter {
     const echo = options.echo ?? `ob-${process.pid}-${++this._echoSeq}-${Date.now().toString(36)}`;
     const key = String(echo);
     const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : this.requestTimeoutMs;
+    const entry = { resolve: null, reject: null, timer: null, dispatched: false };
 
     const promise = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
+      entry.resolve = resolve;
+      entry.reject = reject;
+      entry.timer = setTimeout(() => {
         this._pending.delete(key);
-        reject(new Error(`OneBot WS 请求 ${action} 超时 (${timeoutMs}ms)`));
+        const timeoutErr = new Error(`OneBot WS 请求 ${action} 超时 (${timeoutMs}ms)`);
+        if (entry.dispatched) timeoutErr.wsDispatched = true;
+        reject(timeoutErr);
       }, timeoutMs);
-      timer.unref?.();
-      this._pending.set(key, { resolve, reject, timer });
+      entry.timer.unref?.();
+      this._pending.set(key, entry);
     });
 
     try {
@@ -1113,6 +1118,7 @@ export class OneBotClient extends EventEmitter {
         params: params ?? {},
         echo,
       }));
+      entry.dispatched = true;
     } catch (err) {
       const p = this._pending.get(key);
       if (p) {
@@ -1172,11 +1178,16 @@ export class OneBotClient extends EventEmitter {
 
   async request(action, params = {}, options = {}) {
     await this._ensureActionAllowed(action, params, options);
+    const nonIdempotentSend = /^(?:send_(?:group|private)_msg|send_msg|send_(?:group|private)_forward_msg)$/.test(String(action || ''));
     const sock = this._pickActionSocket();
     if (sock) {
       try {
         return await this.requestViaWs(sock, action, params, options);
       } catch (wsErr) {
+        // 非幂等发消息动作一旦已通过 WS 写出，超时/断连后绝不自动改走 HTTP 重发（防绕过回执锁导致双发）
+        if (wsErr?.wsDispatched === true && nonIdempotentSend) {
+          throw wsErr;
+        }
         if (this.httpUrl) {
           return await this.requestViaHttp(action, params, options);
         }
@@ -1192,7 +1203,10 @@ export class OneBotClient extends EventEmitter {
         if (afterSock) {
           return await this.requestViaWs(afterSock, action, params, options);
         }
-      } catch {
+      } catch (wsErr) {
+        if (wsErr?.wsDispatched === true && nonIdempotentSend) {
+          throw wsErr;
+        }
         // 若配置了 httpUrl，允许通过 HTTP 兜底执行
       }
     }
@@ -1215,7 +1229,8 @@ export class OneBotClient extends EventEmitter {
     const safeOpts = options && typeof options === 'object' ? options : {};
     await this._ensureActionAllowed(action, params, safeOpts);
     const response = await this.request(action, params, { ...safeOpts, [ACTION_GUARDED_SYM]: true });
-    const ok = response?.status === 'ok' || response?.status === 'async' || response?.retcode === 0 || response?.retcode === 1;
+    const isFailed = String(response?.status || '').toLowerCase() === 'failed';
+    const ok = !isFailed && (response?.status === 'ok' || response?.status === 'async' || response?.retcode === 0 || response?.retcode === 1);
     if (!ok || (typeof response?.retcode === 'number' && response.retcode !== 0 && response.retcode !== 1)) {
       throw new OneBotApiError(response, action);
     }
@@ -1423,7 +1438,13 @@ export class OneBotClient extends EventEmitter {
   _rejectAllPending(err) {
     for (const [, p] of this._pending.entries()) {
       clearTimeout(p.timer);
-      p.reject(err);
+      if (p.dispatched) {
+        const dispatchedErr = new Error(err?.message || String(err));
+        dispatchedErr.wsDispatched = true;
+        p.reject(dispatchedErr);
+      } else {
+        p.reject(err);
+      }
     }
     this._pending.clear();
   }

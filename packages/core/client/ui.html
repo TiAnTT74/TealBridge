@@ -5,7 +5,7 @@
 <title>TealBridge</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" id="metaThemeColor" content="#F5F5F7">
+<meta name="theme-color" id="metaThemeColor" content="#F6F4EF">
 <link rel="icon" href="/icon.ico?v=catb2" sizes="16x16 32x32 48x48 64x64 128x128 256x256" type="image/x-icon">
 <link rel="icon" href="/icon.png?v=catb2" sizes="512x512" type="image/png">
 <link rel="manifest" href="/client-manifest.json">
@@ -22,123 +22,139 @@
   }
   document.documentElement.dataset.theme = theme;
   var meta = document.getElementById('metaThemeColor');
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#242426' : '#F5F5F7');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#141518' : '#F6F4EF');
+  try {
+    if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+      window.chrome.webview.postMessage('theme:' + theme);
+    }
+  } catch (e) {}
 })();
 </script>
 <style>
   :root{
-    --font-sans:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Sarasa UI SC','Segoe UI','Microsoft YaHei UI',system-ui,sans-serif;
-    --font-mono:'SF Mono','Cascadia Mono',ui-monospace,Consolas,monospace;
-    --bg:#FFFFFF;
-    --shell:#F5F5F7;
-    --bar:rgba(245,245,247,.90);
+    --font-sans:'Segoe UI Variable Text','Segoe UI','PingFang SC','Sarasa UI SC','Microsoft YaHei UI',system-ui,-apple-system,sans-serif;
+    --font-mono:'Cascadia Mono','SF Mono',ui-monospace,Consolas,monospace;
+    /* 温润宣纸白 × 天青玉（与内嵌控制台暖纸色系同源） */
+    --bg:#FCFCFB;
+    --shell:#F6F4EF;
+    --bar:rgba(246,244,239,.92);
     --panel:#FFFFFF;
-    --tile:#F9F9FB;
-    --tile-hover:#F3F3F7;
-    --panel2:rgba(0,0,0,.055);
-    --hover:rgba(0,0,0,.035);
+    --tile:#FAF8F4;
+    --tile-hover:#F3F0E9;
+    --panel2:rgba(31,30,29,.055);
+    --hover:rgba(31,30,29,.04);
     --selected:#FFFFFF;
-    --line:rgba(0,0,0,.08);
-    --line-strong:rgba(0,0,0,.15);
-    --line-subtle:rgba(0,0,0,.055);
-    --text:#1D1D1F;
-    --text-strong:#000000;
-    --muted:#6E6E73;
-    --muted-soft:#8E8E93;
-    --ok:#34C759;
-    --ok-text:#1D8348;
-    --ok-ring:rgba(52,199,89,.18);
-    --warn:#B25000;
-    --warn-bg:#FFF6E5;
-    --warn-fg:#8C4A00;
-    --err:#FF3B30;
-    --err-text:#D70015;
-    --idle:#C7C7CC;
-    --switch-off:#E5E5EA;
-    --switch-on:#34C759;
-    --accent:#14B8A6;
-    --accent-hover:#0D9488;
-    --accent-soft:rgba(20,184,166,.12);
-    --accent-border:rgba(20,184,166,.32);
-    --btn-primary-bg:#1D1D1F;
-    --btn-primary-hover:#000000;
+    --line:rgba(31,30,29,.09);
+    --line-strong:rgba(31,30,29,.16);
+    --line-subtle:rgba(31,30,29,.055);
+    --text:#1F1E1D;
+    --text-strong:#111110;
+    --muted:#6B6760;
+    --muted-soft:#969188;
+    --ok:#15805D;
+    --ok-text:#116B4E;
+    --ok-ring:rgba(21,128,93,.16);
+    --warn:#A85B0A;
+    --warn-bg:#FDF5E6;
+    --warn-fg:#8A4A08;
+    --err:#C93326;
+    --err-text:#B42318;
+    --idle:#C6C2B9;
+    --switch-off:rgba(31,30,29,.16);
+    --switch-on:#0F766E;
+    --accent:#0F766E;
+    --accent-hover:#0B5E58;
+    --accent-soft:rgba(15,118,110,.095);
+    --accent-border:rgba(15,118,110,.26);
+    --btn-primary-bg:#0F766E;
+    --btn-primary-hover:#0B5E58;
     --btn-primary-fg:#FFFFFF;
-    --btn-soft-bg:rgba(0,0,0,.055);
-    --btn-soft-hover:rgba(0,0,0,.095);
-    --danger-bg:rgba(255,59,48,.09);
-    --danger-hover:rgba(255,59,48,.16);
-    --danger-fg:#D70015;
-    --code-bg:rgba(0,0,0,.045);
-    --code-fg:#3A3A3C;
-    --pre-bg:#F5F5F7;
-    --pre-fg:#1D1D1F;
-    --toast-bg:rgba(29,29,31,.92);
-    --toast-fg:#FFFFFF;
-    --mask:rgba(0,0,0,.26);
-    --fish-down-bg:rgba(255,255,255,.94);
-    --shadow-card:0 1px 2px rgba(0,0,0,.04),0 0 0 .5px rgba(0,0,0,.05);
-    --shadow-pill:0 1px 3px rgba(0,0,0,.10),0 0 0 .5px rgba(0,0,0,.05);
-    --shadow-pop:0 20px 48px rgba(0,0,0,.18);
+    --btn-soft-bg:rgba(31,30,29,.055);
+    --btn-soft-hover:rgba(31,30,29,.095);
+    --danger-bg:rgba(201,51,38,.085);
+    --danger-hover:rgba(201,51,38,.15);
+    --danger-fg:#B42318;
+    --code-bg:rgba(31,30,29,.05);
+    --code-fg:#0E665F;
+    --pre-bg:#F6F4EF;
+    --pre-fg:#1F1E1D;
+    --toast-bg:rgba(24,24,23,.94);
+    --toast-fg:#FCFCFB;
+    --mask:rgba(24,22,19,.30);
+    --fish-down-bg:rgba(252,252,251,.94);
+    --shadow-card:0 1px 2px rgba(31,30,29,.045),0 0 0 1px rgba(31,30,29,.055);
+    --shadow-pill:0 1px 2px rgba(31,30,29,.10),0 0 0 .5px rgba(31,30,29,.06);
+    --shadow-pop:0 20px 50px rgba(31,30,29,.18),0 0 0 1px rgba(31,30,29,.08);
+    --scroll-thumb:rgba(31,30,29,.16);
+    --scroll-thumb-hover:rgba(31,30,29,.28);
     --spring:cubic-bezier(.22,1,.36,1);
     color-scheme:light;
   }
   :root[data-theme="dark"]{
-    --bg:#1C1C1E;
-    --shell:#242426;
-    --bar:rgba(36,36,38,.90);
-    --panel:#1C1C1E;
-    --tile:#262629;
-    --tile-hover:#2E2E32;
-    --panel2:rgba(255,255,255,.08);
+    /* Onyx 炭灰黑 × 明润天青玉（与内嵌控制台深色同源） */
+    --bg:#0E0F11;
+    --shell:#141518;
+    --bar:rgba(20,21,24,.92);
+    --panel:#191B20;
+    --tile:#181A1F;
+    --tile-hover:#1F2229;
+    --panel2:rgba(255,255,255,.065);
     --hover:rgba(255,255,255,.045);
-    --selected:#3A3A3C;
+    --selected:#272A32;
     --line:rgba(255,255,255,.085);
-    --line-strong:rgba(255,255,255,.16);
-    --line-subtle:rgba(255,255,255,.06);
-    --text:#F5F5F7;
-    --text-strong:#FFFFFF;
-    --muted:#98989D;
-    --muted-soft:#6E6E73;
-    --ok:#30D158;
-    --ok-text:#30D158;
-    --ok-ring:rgba(48,209,88,.20);
-    --warn:#FFD60A;
-    --warn-bg:rgba(255,214,10,.12);
-    --warn-fg:#FFD60A;
-    --err:#FF453A;
-    --err-text:#FF6961;
-    --idle:#48484A;
-    --switch-off:#3A3A3C;
-    --switch-on:#30D158;
-    --accent:#F0B429;
-    --accent-hover:#FFD060;
-    --accent-soft:rgba(240,180,41,.15);
-    --accent-border:rgba(240,180,41,.36);
-    --btn-primary-bg:#0A84FF;
-    --btn-primary-hover:#3395FF;
+    --line-strong:rgba(255,255,255,.155);
+    --line-subtle:rgba(255,255,255,.055);
+    --text:#E6E7EC;
+    --text-strong:#F7F8FA;
+    --muted:#9598A4;
+    --muted-soft:#6C707D;
+    --ok:#34D399;
+    --ok-text:#4FD1A5;
+    --ok-ring:rgba(52,211,153,.18);
+    --warn:#F3C949;
+    --warn-bg:rgba(243,201,73,.12);
+    --warn-fg:#F3C949;
+    --err:#F87171;
+    --err-text:#FCA5A5;
+    --idle:#454852;
+    --switch-off:rgba(255,255,255,.14);
+    --switch-on:#149386;
+    --accent:#2DD4BF;
+    --accent-hover:#5EEAD4;
+    --accent-soft:rgba(45,212,191,.13);
+    --accent-border:rgba(45,212,191,.28);
+    --btn-primary-bg:#149386;
+    --btn-primary-hover:#19AA9B;
     --btn-primary-fg:#FFFFFF;
-    --btn-soft-bg:rgba(255,255,255,.08);
-    --btn-soft-hover:rgba(255,255,255,.14);
-    --danger-bg:rgba(255,69,58,.14);
-    --danger-hover:rgba(255,69,58,.24);
-    --danger-fg:#FF6961;
+    --btn-soft-bg:rgba(255,255,255,.07);
+    --btn-soft-hover:rgba(255,255,255,.12);
+    --danger-bg:rgba(248,113,113,.13);
+    --danger-hover:rgba(248,113,113,.22);
+    --danger-fg:#FCA5A5;
     --code-bg:rgba(255,255,255,.07);
-    --code-fg:#D1D1D6;
-    --pre-bg:#141416;
-    --pre-fg:#E5E5EA;
-    --toast-bg:rgba(245,245,247,.94);
-    --toast-fg:#1C1C1E;
-    --mask:rgba(0,0,0,.55);
-    --fish-down-bg:rgba(28,28,30,.92);
-    --shadow-card:0 1px 2px rgba(0,0,0,.22),0 0 0 .5px rgba(255,255,255,.06);
-    --shadow-pill:0 1px 3px rgba(0,0,0,.34);
-    --shadow-pop:0 24px 56px rgba(0,0,0,.55);
+    --code-fg:#5EEAD4;
+    --pre-bg:#111317;
+    --pre-fg:#E6E7EC;
+    --toast-bg:rgba(245,246,248,.95);
+    --toast-fg:#111215;
+    --mask:rgba(4,5,7,.64);
+    --fish-down-bg:rgba(16,17,20,.94);
+    --shadow-card:0 1px 2px rgba(0,0,0,.28),0 0 0 1px rgba(255,255,255,.065);
+    --shadow-pill:0 1px 3px rgba(0,0,0,.42);
+    --shadow-pop:0 24px 60px rgba(0,0,0,.62),0 0 0 1px rgba(255,255,255,.10);
+    --scroll-thumb:rgba(255,255,255,.14);
+    --scroll-thumb-hover:rgba(255,255,255,.26);
     color-scheme:dark;
   }
   *{box-sizing:border-box}
   [hidden]{display:none !important}
   html,body{height:100%}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--font-sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+  body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.55 var(--font-sans);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  ::-webkit-scrollbar{width:7px;height:7px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:999px;border:1.5px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);background-clip:content-box}
+  ::-webkit-scrollbar-corner{background:transparent}
 
   /* ── 顶栏（三栏居中 Grid + 纯合成滑块）── */
   header{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;height:48px;padding:0 18px;background:var(--shell);border-bottom:1px solid var(--line);flex:0 0 auto;z-index:20}
@@ -230,7 +246,7 @@
   .model-v.dim{color:var(--muted);font-weight:400}
   .model-v.warn{color:var(--warn-fg)}
   .model-v.ok{color:var(--ok-text)}
-  .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:4px}
+  .rail-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding:4px 13px 0}
   .rail-sync-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px;min-width:0}
   .rail-ver{font-size:11px;color:var(--muted-soft);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .rail-sync{font-size:11.5px;color:var(--muted-soft);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
@@ -248,7 +264,7 @@
   details.svc-group summary:hover{color:var(--text-strong)}
 
   .svc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .svc-row{display:flex;align-items:center;gap:12px;padding:13px 15px;border-radius:11px;background:var(--tile);border:1px solid var(--line-subtle);transition:background-color .14s ease-out,border-color .14s ease-out,transform .16s var(--spring);cursor:grab}
+  .svc-row{display:flex;align-items:center;gap:12px;min-height:62px;padding:13px 15px;border-radius:11px;background:var(--tile);border:1px solid var(--line-subtle);transition:background-color .14s ease-out,border-color .14s ease-out,transform .16s var(--spring);cursor:grab}
   .svc-row:hover{background:var(--tile-hover);border-color:var(--line);transform:translate3d(0,-1px,0)}
   .svc-row.dragging{opacity:.45}
   .svc-row.drag-over{outline:2px dashed var(--accent);outline-offset:-2px}
@@ -481,9 +497,9 @@
             <span class="dot" id="bridgeDot"></span>
             <span class="rail-title" style="white-space:nowrap">TealBridge 主进程</span>
           </div>
-          <div hidden style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px;justify-content:flex-start">
-            <button id="bridgeQuotaBtn" hidden class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="免密查看当前 Antigravity CLI 账号官方剩余额度与 AI 积分">查额度</button>
-            <button id="bridgeIsoBtn" hidden class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="配置 Windows 独立本地账户后台隔离，隔离运行目录与 DSH 权限">账户隔离</button>
+          <div id="bridgeAgyActions" style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px;justify-content:flex-start">
+            <button id="bridgeQuotaBtn" class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="免密查看当前 Antigravity CLI 账号官方剩余额度与 AI 积分">查额度</button>
+            <button id="bridgeIsoBtn" class="pill-btn" style="padding:3px 10px;font-size:11.5px;white-space:nowrap" title="配置 Windows 独立本地账户后台隔离，防止个人 Antigravity 登录覆盖小号">账户隔离</button>
           </div>
           <div class="rail-meta" id="bridgeMeta">—</div>
           <div id="railBotRow" style="display:none;margin:-4px 0 11px;padding:7px 10px;border-radius:8px;background:var(--panel2);font-size:12px;line-height:1.4">
@@ -516,7 +532,7 @@
             <button id="autoState" class="switch on" role="switch" aria-checked="true" title="打开后：服务异常掉线会自动拉起；手动关闭的不补。"></button>
           </div>
           <div style="display:flex;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-subtle)">
-            <button id="envCheckBtn" class="pill-btn" style="flex:1;padding:5px 8px;font-size:11.5px" title="一键检查 Node、DSH、WorkBuddy 国内版与 QQ 网关">环境体检</button>
+            <button id="envCheckBtn" class="pill-btn" style="flex:1;padding:5px 8px;font-size:11.5px" title="一键检查代理、QQ网关、CLI登录态、隔离权限与常用工具">环境体检</button>
             <button id="copyDiagBtn" class="pill-btn" style="flex:1;padding:5px 8px;font-size:11.5px" title="一键生成并复制已过滤密钥/路径的脱敏排障摘要">复制诊断</button>
           </div>
         </div>
@@ -537,7 +553,7 @@
             <button id="stopAll" class="danger pill-btn" type="button" style="flex:1">全部停止</button>
           </div>
           <div class="rail-sync-row">
-            <span class="rail-ver" id="clientVersionTag">版本号 V1.0.4 · 纯 DSH</span>
+            <span class="rail-ver" id="clientVersionTag">版本号 V2.0.0</span>
             <span class="rail-sync" id="footInfo">—</span>
           </div>
         </div>
@@ -936,11 +952,11 @@ function syncUpdateUI(upd) {
   if (!upd) return;
   const local = upd.local || {};
   if (verEl) {
-    verEl.textContent = `版本号 ${fmtVerBadge(local, '1.0.4')} · 纯 DSH`;
+    verEl.textContent = `版本号 ${fmtVerBadge(local, '2.0.0')}${window.__TEALBRIDGE_EDITION__ === 'dsh' ? ' · 纯 DSH' : ''}`;
   }
   const hasUpd = Boolean(upd.hasUpdate && upd.remote);
   const rSha = String(upd.remote?.commitSha || upd.remote?.version || '').trim();
-  const rVerLabel = fmtVerBadge(upd.remote, local.displayVersion || '1.0.4');
+  const rVerLabel = fmtVerBadge(upd.remote, local.displayVersion || '2.0.0');
   if (pill) {
     pill.hidden = !hasUpd;
     pill.textContent = hasUpd ? `新版本 ${rVerLabel}` : '发现新版本';
@@ -1014,16 +1030,18 @@ function buildModUpdatePrompt(loc = {}, remote = null) {
   const repoSlug = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'TiAnTT74/TealBridge';
   const repoUrl = `https://github.com/${repoSlug}.git`;
   const branch = String(remote?.branch || 'main').trim() || 'main';
-  const localVer = `V${loc?.displayVersion || '1.0.0'}${loc?.shortSha ? ' · ' + loc.shortSha : ''}`;
+  const editionDir = (window.__TEALBRIDGE_EDITION__ === 'dsh') ? 'pure-dsh' : 'pure-agy';
+  const localVer = `V${loc?.displayVersion || '2.0.0'}${loc?.shortSha ? ' · ' + loc.shortSha : ''}`;
   const remoteLine = remote?.shortSha ? `\n- 目标上游最新提交：${remote.shortSha}${remote.commitMessage ? '（' + remote.commitMessage + '）' : ''}` : '';
-  return `我当前目录里的 TealBridge 项目可能包含我自己魔改/新增的代码逻辑，不能用覆盖式热更新直接抹掉。请按以下信息帮我和官方仓库对比并无损合并更新：
+  return `我当前目录里的 TealBridge（分支：${editionDir}）可能包含我自己魔改/新增的代码逻辑，不能用覆盖式热更新直接抹掉。请按以下信息帮我和官方仓库对比并无损合并更新：
 - 官方 Git 仓库：${repoUrl}（分支：${branch}）
 - 我当前本地版本：${localVer}${remoteLine}
 
 请你按下面步骤执行：
-1. 先不要覆盖任何文件！先检查当前目录是否有 .git 与未提交改动；如果是压缩包解压、没有 .git，可临时克隆或对比上游最新仓库与我本地源码的 diff，列出「我魔改过的文件」和「上游新增/修复的内容」；
-2. 完整保留我的 data/（config.json、记忆库、人设卡、白名单）、client/settings.json 以及我自己改过/新增的魔改逻辑，只把上游的修复与新功能合并进来；遇到代码冲突先把改动对比列给我确认再写；
-3. 如果我原本启用了 Windows 独立账户隔离（如 TealBridge-Bridge / Hakimi-Bridge），严禁切换回桌面主号运行，合并后保持隔离运行并在仓库根目录跑通 npm install 与 npm test。`;
+1. 先不要覆盖任何文件！先阅读上游仓库的 docs/V2.0.0升级与魔改迁移指南.md（若本地尚未同步该文件，请直接拉取上游 https://raw.githubusercontent.com/${repoSlug}/${branch}/docs/V2.0.0%E5%8D%87%E7%BA%A7%E4%B8%8E%E9%AD%94%E6%94%B9%E8%BF%81%E7%A7%BB%E6%8C%87%E5%8D%97.md ；若我当前是 V1.0.x 跨版本升 V2.0.0，注意 ${editionDir}/bridge/src/bridge.js、system-routes.js、message-pipeline.js、${editionDir}/client/server.mjs、${editionDir}/client/ui.html 已合并进 packages/core/，务必按对照表跨路径提炼我的魔改 diff，不要直接把旧大文件盖掉新版薄入口，也不要静默丢弃我的魔改）；
+2. 先检查当前目录是否有 .git 与未提交改动；如果是压缩包解压、没有 .git，可临时克隆或对比上游仓库与我本地源码的 diff，列出「我魔改过的文件」和「上游新增/修复的内容」；
+3. 完整保留我的 ${editionDir}/data/（或自定义 DATA_DIR 下的 config.json、记忆库、人设卡、白名单）、${editionDir}/client/settings.json、${editionDir}/client/ui.custom.html 以及我自己改过/新增的魔改逻辑，只把上游的修复与新功能合并进来；遇到代码冲突先把改动对比列给我确认再写；
+4. 如果我原本启用了 Windows 独立账户隔离（如 TealBridge-Bridge / Hakimi-Bridge），严禁切换回桌面主号运行（若配置开启了 DPAPI 加密也切勿跨 Windows 账户加解密），合并后保持隔离运行并在仓库根目录跑通 npm install 与 npm test。`;
 }
 
 async function copyTextToClipboard(text) {
@@ -1157,7 +1175,7 @@ async function openUpdateModal() {
       syncUpdateUI(res);
       const loc = res.local || {};
       modTa.value = buildModUpdatePrompt(loc, res.remote || null);
-      const locText = `当前本地：${fmtVerBadge(loc, '1.0.4')}`;
+      const locText = `当前本地：${fmtVerBadge(loc, '2.0.0')}`;
       if (!res.ok || res.error) {
         mainLine.textContent = '⚠️ 检查更新未完成';
         subLine.textContent = `${locText}\n原因：${res.error || '请求失败'}`;
@@ -1166,7 +1184,7 @@ async function openUpdateModal() {
           applyBtn.hidden = false;
         }
       } else if (res.hasUpdate && res.remote) {
-        const rVerLabel = fmtVerBadge(res.remote, loc.displayVersion || '1.0.4');
+        const rVerLabel = fmtVerBadge(res.remote, loc.displayVersion || '2.0.0');
         mainLine.textContent = `🎉 发现上游新版本：${rVerLabel}`;
         subLine.textContent = `${locText} ｜ 最新提交：${res.remote.commitMessage || '无提交说明'}（升级只覆盖代码，配置与记忆数据完整保留）`;
         applyBtn.hidden = false;
@@ -1439,6 +1457,19 @@ async function load() {
   }
 }
 
+const IS_DSH = window.__TEALBRIDGE_EDITION__ === 'dsh';
+if (IS_DSH) {
+  const agyBox = document.getElementById('bridgeAgyActions');
+  if (agyBox) agyBox.hidden = true;
+  const qBtn = document.getElementById('bridgeQuotaBtn');
+  if (qBtn) qBtn.hidden = true;
+  const iBtn = document.getElementById('bridgeIsoBtn');
+  if (iBtn) { iBtn.hidden = true; iBtn.title = '配置 Windows 独立本地账户后台隔离，隔离运行目录与 DSH 权限'; }
+  const envBtn = document.getElementById('envCheckBtn');
+  if (envBtn) envBtn.title = '一键检查 Node、DSH、WorkBuddy 国内版与 QQ 网关';
+  const verTag = document.getElementById('clientVersionTag');
+  if (verTag && !verTag.textContent.includes('纯 DSH')) verTag.textContent = verTag.textContent.trim() + ' · 纯 DSH';
+}
 const DANGER = {
   'bridge:stop': { title: '关闭 TealBridge 主进程？', desc: 'QQ 消息收发和桥接控制台都会暂停，需要时可再启动。', cancel: '继续运行', ok: '关闭主进程', danger: true },
   'bridge:restart': { title: '重启 TealBridge 主进程？', desc: '重新加载配置并重连各模块，大约需要 10~30 秒。', cancel: '暂不重启', ok: '立即重启', danger: false },
@@ -1757,7 +1788,9 @@ async function openIsolationWizard() {
 
   const intro = document.createElement('div');
   intro.style.cssText = 'font-size:12.5px;line-height:1.6;color:var(--muted);margin-bottom:12px;';
-  intro.textContent = '让 TealBridge 桥接（DSH 版）在独立 Windows 本地账户后台运行，收紧数据目录访问边界并只读共享宿主 ~/.dsh 凭证（全程无需切换桌面，远程桌面不会掉线）。';
+  intro.textContent = IS_DSH
+    ? '让 TealBridge 桥接（DSH 版）在独立 Windows 本地账户后台运行，收紧数据目录访问边界并只读共享宿主 ~/.dsh 凭证（全程无需切换桌面，远程桌面不会掉线）。'
+    : '让 TealBridge 桥接与 Antigravity CLI 在独立 Windows 本地账户后台运行，彻底防止你的个人 Antigravity 桌面端覆盖小号凭据（全程无需切换桌面，远程桌面不会掉线）。';
   box.appendChild(intro);
 
   const statusCard = document.createElement('div');
@@ -1780,12 +1813,16 @@ async function openIsolationWizard() {
   proxyIn.value = info.proxyUrl || 'http://127.0.0.1:7890';
   const tip = document.createElement('div');
   tip.style.cssText = 'font-size:11.5px;color:var(--muted);line-height:1.55;margin-bottom:10px;';
-  tip.innerHTML = '点下面按钮后将触发一次管理员确认（UAC），并弹出<b>可视化账号密码向导弹窗</b>：<br>1. 在弹窗里可直接切换/新建隔离本地账户，并输入密码（全程不落盘）<br>2. 自动建号、授权数据目录与只读 ~/.dsh 凭证<br>3. 自动注册开机托管任务并在独立账户下重启桥接';
+  tip.innerHTML = IS_DSH
+    ? '点下面按钮后将触发一次管理员确认（UAC），并弹出<b>可视化账号密码向导弹窗</b>：<br>1. 在弹窗里可直接切换/新建隔离本地账户，并输入密码（全程不落盘）<br>2. 自动建号、授权数据目录与只读 ~/.dsh 凭证<br>3. 自动注册开机托管任务并在独立账户下重启桥接'
+    : '点下面按钮后将触发一次管理员确认（UAC），并弹出<b>可视化账号密码向导弹窗</b>：<br>1. 在弹窗里可直接切换/新建隔离本地账户，并输入密码（全程不落盘）<br>2. 可勾选自动弹出配好代理的 Google OAuth 登录小窗切换或重登账号<br>3. 完成后自动更新后台托管任务并验证桥接上线';
   const launchNote = document.createElement('div');
   launchNote.style.cssText = 'display:none;margin:0 0 10px;padding:9px 11px;border-radius:9px;font-size:12px;line-height:1.5;background:rgba(22,119,255,.08);border:1px solid rgba(22,119,255,.28);color:var(--text);';
   const goBtn = document.createElement('button');
   goBtn.className = 'gc-primary';
-  const defaultGoLabel = info.taskExists ? '切换隔离账户 / 重置向导（弹出可视化弹窗）' : '启动隔离向导 / 填写账号密码（弹出可视化弹窗）';
+  const defaultGoLabel = info.taskExists
+    ? (IS_DSH ? '切换隔离账户 / 重置向导（弹出可视化弹窗）' : '重新登录 / 切换隔离账户（弹出可视化弹窗）')
+    : '启动隔离向导 / 填写账号密码（弹出可视化弹窗）';
   goBtn.textContent = defaultGoLabel;
 
   const acts = document.createElement('div');
@@ -1808,8 +1845,12 @@ async function openIsolationWizard() {
         ? `⚠️ 检测到旧隔离任务 \\${d.legacyTaskName}（账户 ${d.legacyTaskUser}）`
         : `ℹ️ 当前未开启隔离（桥接与桌面共用账户 ${d.currentOsUser || '当前用户'}）`);
     stSub.textContent = hasLegacy
-      ? `切勿直接用桌面账户（${d.currentOsUser || '主号'}）启动桥接，否则会破坏隔离边界！请直接保留下方用户名「${d.legacyTaskUser}」点击绑定新版。`
-      : `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'}`;
+      ? (IS_DSH
+        ? `切勿直接用桌面账户（${d.currentOsUser || '主号'}）启动桥接，否则会破坏隔离边界！请直接保留下方用户名「${d.legacyTaskUser}」点击绑定新版。`
+        : `切勿直接用桌面账户（${d.currentOsUser || '主号'}）启动桥接，否则会消耗主号额度！请直接保留下方用户名「${d.legacyTaskUser}」绑定新版（问是否登录时输 n 跳过即可保留原凭据与会话）。`)
+      : (IS_DSH
+        ? `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'}`
+        : `桌面账户：${d.currentOsUser || '—'} ｜ 桥接实际用户：${d.bridgeOsUser || '未在线'} ｜ Google 账号：${d.accountEmail || '未读取到'}`);
     switchBackBtn.hidden = !d.taskExists;
   };
   paintInfo(info);
@@ -1849,7 +1890,7 @@ async function openIsolationWizard() {
       });
       const j = await r.json();
       if (!r.ok || !j.ok) { toast(j.error || '启动向导失败', true); return; }
-      launchNote.textContent = '✅ 已拉起可视化账号密码向导弹窗！请在弹出的系统弹窗中选择/切换账号、输入 Windows 密码并完成配置（若被遮挡或闪烁请看底部任务栏）。';
+      launchNote.textContent = '✅ 已拉起可视化账号密码向导弹窗！请在弹出的系统弹窗中选择/切换账号、输入 Windows 密码并完成操作（若被遮挡或闪烁请看底部任务栏）。';
       launchNote.style.display = 'block';
       toast('已拉起可视化账号密码向导弹窗');
       startPolling();
@@ -2320,7 +2361,12 @@ $('stopAll').onclick = async () => {
     const next = theme === 'dark' ? 'dark' : 'light';
     root.dataset.theme = next;
     const meta = document.getElementById('metaThemeColor');
-    if (meta) meta.setAttribute('content', next === 'dark' ? '#242426' : '#F5F5F7');
+    if (meta) meta.setAttribute('content', next === 'dark' ? '#141518' : '#F6F4EF');
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage('theme:' + next);
+      }
+    } catch {}
     if (persist) { try { localStorage.setItem('qq-console-theme', next); } catch {} }
     if (btn) {
       const dark = next === 'dark';

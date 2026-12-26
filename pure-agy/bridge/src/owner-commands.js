@@ -188,20 +188,32 @@ export function buildModelsReport({ cfg = {}, antigravityCli = null, ROOT = '' }
 
   const cliModel = String(cli.model || 'gemini-4-hydrogen-low').trim();
   const cliEffort = String(cli.effort || 'low').trim();
+  const usingInternalFb = Boolean(rt.usingInternalFallback && rt.activeModel);
+  const fbEnabled = cli.fallbackModelEnabled === true
+    && Boolean(String(cli.fallbackModel || '').trim())
+    && String(cli.fallbackModel || '').trim().toLowerCase() !== cliModel.toLowerCase();
 
   const chatSlotText = (enabledKey) => {
     if (cliOn && cli[enabledKey] !== false) {
       if (inCooldown) {
-        return `⚠️ 回落 ${dshFull}（CLI 冷却余 ${rt.cooldownLeftSec || 0}s）`;
+        return cli.fallbackToDsh === true
+          ? `⚠️ 回落 ${dshFull}（CLI 冷却余 ${rt.cooldownLeftSec || 0}s）`
+          : `⚠️ CLI 冷却中（余 ${rt.cooldownLeftSec || 0}s）`;
       }
-      return `🟢 CLI · ${cliModel}（思考 ${cliEffort}｜异常回落 ${dshModel}）`;
+      if (usingInternalFb) {
+        return `🟡 AGY 内部顶班 · ${rt.activeModel}（主模型 ${cliModel} 冷却余 ${rt.primaryCooldownLeftSec || 0}s）`;
+      }
+      const fbChain = fbEnabled ? `额度耗尽顶班 ${cli.fallbackModel}` : (cli.fallbackToDsh === true ? `异常回落 ${dshModel}` : '单模型');
+      return `🟢 CLI · ${cliModel}（思考 ${cliEffort}｜${fbChain}）`;
     }
     return `DSH · ${dshFull}`;
   };
 
   let modeTag = 'DSH 主控';
   if (cliOn && (cli.privateEnabled !== false || cli.groupEnabled !== false)) {
-    modeTag = inCooldown ? '⚠️ CLI 冷却回落 DSH 中' : '🟢 CLI 接管中';
+    modeTag = inCooldown
+      ? (cli.fallbackToDsh === true ? '⚠️ CLI 冷却回落中' : '⚠️ CLI 冷却中')
+      : (usingInternalFb ? '🟡 AGY 内部顶班中' : '🟢 CLI 接管中');
   }
 
   const lines = [

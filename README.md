@@ -1,4 +1,4 @@
-# TealBridge · 青桥（QQ AI 陪伴与多协议 Agent 桥接底座） V1.0
+# TealBridge · 青桥（QQ AI 陪伴与多协议 Agent 桥接底座） V2.0.0
 
 <p align="center">
   <img src="docs/images/hero-banner.png" alt="TealBridge · 青桥" width="280" />
@@ -6,6 +6,12 @@
 
 > 非商业源码可用（`PolyForm-Noncommercial-1.0.0`）：把 AI 大脑（Antigravity / WorkBuddy / 通用 API Key / 本地 Ollama）安全接入 QQ 群与私聊，自带**三步接入向导、大群防 `@` 熔断、应用层权限隔离与轻量长期记忆**。  
 > **与传统 QQ 机器人框架的区别**：Koishi / NoneBot2 偏插件脚本开发，TealBridge 专注把「大模型 Agent（CLI 工具调用 / MCP / 记忆 / 社交仿真）」开箱即用安全放进真实 QQ 群。
+>
+> **✨ V2.0.0 核心升级**：
+> - **视觉与交互统一**：全端「温润宣纸白 / Onyx 炭灰黑 × 天青玉」双色精修、Win11 原生标题栏 DWM 主题实时同步、控制台低频大块智能默认折叠抽屉；
+> - **0-Token 生命感与聊感**：4×4 临界阻尼情绪振子 + Borbély 睡眠/起床气模型 + Ex-Gaussian 自然打字节奏 + 群聊 S1 完句保活/S4 席位指向 + 历史附图自动折叠省流 + 梗百科严肃静默/90 分钟疲劳阻尼；
+> - **记忆底座全面提速与纠偏**：向量库真按字节偏移增量读、SQLite WAL 定期自动瘦身、201 年农历与 24 节气天文查账、显式追问假前提保底与原句凭证围栏；
+> - **企业级安全与运维**：Ed25519 挑战-响应实例验身 + 跨重启写锁 + 归属急停标、一键全内存 Fail-Closed 脱敏诊断 ZIP、三态外发防双发、Windows DPAPI 系统保险箱加密 `config.json`、一键无损升级与失败自动回滚脚手架（`tools/upgrade-tealbridge.ps1`）。
 
 ---
 
@@ -27,7 +33,9 @@
    - 若用户发来的是 `.zip` 压缩包，先用 `Expand-Archive` / `unzip` 解压到一个**全新的独立目录**（不要覆盖任何已有旧目录）。
    - 动手前先用大白话确认一次：*「请问你是**全新安装**，还是之前装过**老版本（大肥鱼 / 天青 / 哈基米 V0.3~V0.7 或 V1.0.x）**需要保留原有记忆、人设和白名单？如果是老用户，把旧目录路径发我（或告诉我大概位置我帮你找）。」*
    - **识别到老用户时自动分流**：
-     - 若旧目录已是 `V1.0.x`（`pure-agy/` 或 `pure-dsh/` + `data/` 分离结构）：停掉旧服务后，在仓库根目录运行 `npm run update:agy`（或 `npm run update:dsh`），也可进入 `<branch>/bridge/` 运行 `npm run update`（离线包升级传 `-- --zip <新包路径>`），无损替换源码，保留全部 `data/` 与 `client/settings.json`；
+     - 若旧目录已是 `V1.0.x`（`pure-agy/` 或 `pure-dsh/` + `data/` 分离结构）：
+       - **未改过官方源码**：停掉旧服务后，若通过 `git clone` 安装优先用 `git pull` + `npm install`；若通过压缩包安装，运行新版脚本 `pwsh -File <新包目录>\tools\upgrade-tealbridge.ps1 -Action Upgrade -PackageDir <新包目录> -TargetDir <旧TealBridge根目录>`（无损替换源码、自动清理 V1 幽灵文件并保留全部 `data/`、`client/settings.json` 与 `ui.custom.html`；特别注意：若旧目录或 `%TEMP%` 路径含 `data/logs/state/.bak`，v1.0.4 首次升级**禁止**用旧版 `npm run update:*` 在线更新，必须走此离线脚本）；
+       - **自己魔改过官方源码**：**务必先读 [`docs/V2.0.0升级与魔改迁移指南.md`](docs/V2.0.0升级与魔改迁移指南.md) 里的「V2.0.0 五大文件搬家对照表」**（`bridge.js → packages/core/bridge/src/bridge-core.js`、`system-routes.js → packages/core/bridge/src/api/routes/system-routes.js`、`message-pipeline.js → packages/core/bridge/src/message-pipeline.js`、`client/server.mjs → packages/core/client/server-core.mjs`、`client/ui.html → packages/core/client/ui.html`），切勿直接把旧 1 万行 `bridge.js` 覆盖新版 30 行薄入口或静默抹掉用户魔改！
      - 若旧目录为 `V0.3 ~ V0.7`（`bridge/` 内代码与 `state/` 混放、或含 `@snowluma` / `dist-pack`）：**绝不覆盖旧目录**！先查本机是否开过 Windows 独立账户隔离（`Hakimi-Bridge` / `TianQing-Bridge` 等）：**若原版已隔离，严禁直接用当前桌面主号启动 `3100` 顶替运行**（会误耗主号额度并丢失旧会话），搬完 `data/` 后必须打开 `3199` 点「迁移旧隔离」填回原隔离账号名绑定新版（提示重登时输 `n` 跳过保留原凭据），全程按 [`docs/guides/MIGRATION_FROM_LEGACY.md`](docs/guides/MIGRATION_FROM_LEGACY.md) 执行。
 1. **检查并自动安装 Node.js（要求 `>= 22.13.0`，新老用户均需）**：
    - 先执行 `node -v`；若不存在或版本 `< 22.13.0`：

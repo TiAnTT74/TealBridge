@@ -391,12 +391,20 @@ export function createMemewiki({ dbFile, configFile, pluginVersion = '0.1.20-bri
     return { total, builtAt, dbAvailable: conn !== null };
   }
 
+  // T5 梗疲劳与严肃语境守卫：严肃/负面倾诉时静默不玩梗；同会话 90 分钟内同梗 >=2 次自动收敛
+  const SERIOUS_CONTEXT_RE = /(?:难受|崩溃|抑郁|焦虑|失眠|裁员|失业|吵架|分手|去世|生病|住院|发烧|手术|挂水|车祸|欠债|被骗|道歉|对不起|严肃|说正事|认真说|别开玩笑|别玩梗|好累|想哭)/;
+  const MEME_FATIGUE_WINDOW_MS = 90 * 60_000;
+  const MEME_FATIGUE_MAX_HITS = 2;
+  const fatigueTracker = new Map();
+
   /** 预查注入：像问梗/教梗才返回文案，否则空串。永不联网。 */
-  function prefetch(text) {
+  function prefetch(text, opts = {}) {
     const config = readConfig();
     if (config.enabled === false || config.autoPrefetch === false) return '';
     const t = cleanText(text);
     if (!t) return '';
+    const isExplicitAsk = /(?:什么梗|啥梗|哪来的梗|出自哪|什么意思|啥意思)/.test(t);
+    if (!isExplicitAsk && SERIOUS_CONTEXT_RE.test(t)) return '';
     const teaching = extractTeaching(t);
     if (teaching) return teachingHint(teaching);
     const q = extractQuery(t);
@@ -405,6 +413,26 @@ export function createMemewiki({ dbFile, configFile, pluginVersion = '0.1.20-bri
     if (!conn) return '';
     const row = searchEntry(conn, q);
     if (!row) return '';
+
+    const now = Number.isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    const scopeKey = `${String(opts.chatKey || 'global')}\0${String(row.title || q)}`;
+    const recent = (fatigueTracker.get(scopeKey) || []).filter((ts) => (now - ts) < MEME_FATIGUE_WINDOW_MS);
+    if (!isExplicitAsk && recent.length >= MEME_FATIGUE_MAX_HITS) {
+      fatigueTracker.set(scopeKey, recent);
+      return '';
+    }
+    recent.push(now);
+    fatigueTracker.set(scopeKey, recent);
+    if (fatigueTracker.size > 200) {
+      for (const [k, list] of fatigueTracker.entries()) {
+        if (!list.some((ts) => (now - ts) < MEME_FATIGUE_WINDOW_MS)) fatigueTracker.delete(k);
+      }
+      while (fatigueTracker.size > 200) {
+        const oldest = fatigueTracker.keys().next().value;
+        fatigueTracker.delete(oldest);
+      }
+    }
+
     log(`梗百科预查命中：${q}`);
     return MEME_RULES + '\n' + memeScaleText(config) + '\n' + entryText(row);
   }

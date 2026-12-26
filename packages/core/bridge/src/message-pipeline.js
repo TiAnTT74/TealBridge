@@ -6,7 +6,7 @@
 // 访问时取当刻值，写回时落到原变量）。函数体逐字保留，行为不变。
 
 export function createHandleIncoming(deps) {
-  const { DIRECTION_HINT, DSH_CONTROL_TIMEOUT_MS, MAX_MEDIA_STORE_PER_KEY, QUEUE_HINT_COOLDOWN_MS, QUEUE_MAX, ROOT, SENSITIVE_RE, SILENT_MARKER, SPACE_SPLIT_HINT, STATE_DIR, antigravityCli, api, appendActivity, appendOwnerGameNote, appendRecentMessage, appendSocialV2Message, appendSummary, attachMindAndMemoryContext, auditAndSend, blockGroupMemberAndSync, bot, botPeerTracker, buildContextBlock, cancelPendingEntry, cancelSocialTimers, clearAllSocialV2Timers, clearSocialV2Timers, collectors, convKey, currentRoleHint, deliverPrompt, detectAutoBlockTrigger, detectExternalCharacter, drainPromptQueue, drawJobs, enhanceDrawPromptDetailed, enqueueForRetry, ensureSession, enterActive, evaluateWakeTriggerV2, extractDouyinUrl, extractForwardIds, extractMediaFromSegments, feedStyleWindow, fetchCharacterArt, fetchDouyinContent, fetchOneBotImage, fetchOneBotVideo, fetchXhsNote, forgetAgentToken, fs, geminiClient, getCharacterLora, getSocialV2State, handlePendingAnswer, image, interruptActiveWaitV2, isCurrentSession, isDirectAddress, isDirectedAtAi, isGroupBlocked, isHighPriorityPreemptMessage, isMemberDenied, isPokemonGameOpen, isPokemonSessionActive, isQuoteTargetSelf, nudgePokemonHeartbeat, isSessionAllowedInCurrentMode, isSocialEnabled, jimengService, localDrawService, flowService, log, markReadCalledKeys, maybeAutoCollectStickerV2, mdToPlain, mediaHintFor, messageAtSelf, messageMediaStore, mind, modeAllowed, modelAppliedSessions, path, pending, pendingSendToolCalls, pendingWakeKeys, queued, queuedHintAt, readRoleState, readThroughSeqV2, resolveGroupMemberName, resolveMediaList, resolveRefImageFromMessage, resolveReplyInfo, reverse, sanitizeRoleName, saveSocialV2State, saveState, scheduleProactiveCheckV2, scheduleSocialReply, scheduleWakeV2, extendWakeBatchIfActiveV2, seenForwardIds, segmentsToText, sendToQQ, sendToolSucceededSessions, sendWakePromptV2, sessionPromises, setupSleepTimerV2, shouldAuditKey, social, socialState, socialV2, styleExtractionCooldowns, styleWindows, toolCallNames, triggerActiveDurationExit, turnLeaseNoted, unblockGroupMemberAndSync, v2TurnStartAt, wakeConfigMissCount, wakeConfigUpdatedKeys, withLiveContext, withTimeout, writeRoleState, live } = deps;
+  const { edition = 'agy', ownerCommands = null, DIRECTION_HINT, DSH_CONTROL_TIMEOUT_MS, MAX_MEDIA_STORE_PER_KEY, QUEUE_HINT_COOLDOWN_MS, QUEUE_MAX, ROOT, SENSITIVE_RE, SILENT_MARKER, SPACE_SPLIT_HINT, STATE_DIR, antigravityCli, api, appendActivity, appendOwnerGameNote, appendRecentMessage, appendSocialV2Message, appendSummary, attachMindAndMemoryContext, auditAndSend, blockGroupMemberAndSync, bot, botPeerTracker, buildContextBlock, cancelPendingEntry, cancelSocialTimers, clearAllSocialV2Timers, clearSocialV2Timers, collectors, convKey, currentRoleHint, deliverPrompt, detectAutoBlockTrigger, detectExternalCharacter, drainPromptQueue, drawJobs, enhanceDrawPromptDetailed, enqueueForRetry, ensureSession, enterActive, evaluateWakeTriggerV2, extractDouyinUrl, extractForwardIds, extractMediaFromSegments, feedStyleWindow, fetchCharacterArt, fetchDouyinContent, fetchOneBotImage, fetchOneBotVideo, fetchSearchBalance, fetchXhsNote, forgetAgentToken, fs, geminiClient, getCharacterLora, getSocialV2State, handlePendingAnswer, healthSnapshot, image, interruptActiveWaitV2, isCurrentSession, isDirectAddress, isDirectedAtAi, isGroupBlocked, isHighPriorityPreemptMessage, isMemberDenied, isPokemonGameOpen, isPokemonSessionActive, isQuoteTargetSelf, nudgePokemonHeartbeat, isSessionAllowedInCurrentMode, isSocialEnabled, jimengService, loadSearchConfig, localDrawService, flowService, log, markReadCalledKeys, maybeAutoCollectStickerV2, mdToPlain, mediaHintFor, messageAtSelf, messageMediaStore, mind, modeAllowed, modelAppliedSessions, openCodeGoLedger, path, pending, pendingSendToolCalls, pendingWakeKeys, queued, queuedHintAt, readRoleState, readThroughSeqV2, resolveGroupMemberName, resolveMediaList, resolveRefImageFromMessage, resolveReplyInfo, reverse, sanitizeRoleName, saveSocialV2State, saveState, scheduleProactiveCheckV2, scheduleSocialReply, scheduleWakeV2, extendWakeBatchIfActiveV2, seenForwardIds, segmentsToText, sendToQQ, sendToolSucceededSessions, sendWakePromptV2, sessionPromises, setupSleepTimerV2, shouldAuditKey, social, socialState, socialV2, styleExtractionCooldowns, styleWindows, toolCallNames, triggerActiveDurationExit, turnLeaseNoted, unblockGroupMemberAndSync, v2TurnStartAt, wakeConfigMissCount, wakeConfigUpdatedKeys, withLiveContext, withTimeout, writeRoleState, live } = deps;
   return async function handleIncoming(kind, id, event, cfg) {
       const key = convKey(kind, id);
       // 彻底屏蔽的群：在最前面静默丢弃。
@@ -235,7 +235,9 @@ export function createHandleIncoming(deps) {
           return;
         }
         if (!flowService?.enabled && !localDrawService.enabled && !jimengService.enabled) {
-          await sendToQQ(key, '⚠️ 本纯 DSH 精简版未接入生图引擎（生图功能已默认关闭）');
+          await sendToQQ(key, edition === 'dsh'
+            ? '⚠️ 本纯 DSH 精简版未接入生图引擎（生图功能已默认关闭）'
+            : '⚠️ 生图功能当前已在控制台关闭（可在控制台 AI 创作工坊中随时一键开启 Google Flow / 本地 GPU / 即梦）');
           return;
         }
         if (!flowService?.enabled && !localDrawService.enabled && jimengService.enabled) {
@@ -471,8 +473,10 @@ export function createHandleIncoming(deps) {
           }
           return;
         }
-        if (plainContent === '/help' || plainContent === '/帮助') {
-          await sendToQQ(key, '【TealBridge 管理员手机遥控指令】\n/status 或 /状态 : 查看桥接、二代、Gemini与人设状态\n/quota 或 /额度 : 查询 Antigravity 账号剩余额度与积分（加 刷新 可强制重查）\n/pause 或 /暂停 : 暂停二代（停止自动唤醒与回复）\n/resume 或 /恢复 : 恢复二代正常运行\n/proactive 或 /冒泡 : 立即在当前会话主动冒泡一次\n/silent 或 /静默 : 群友消息不回复，仅回复你\n/active 或 /正常 : 退出静默，正常回复所有人\n/role [角色名] : 切换角色人设（/role clear 清除）\n/reset 或 /重置 : 重置当前会话为全新上下文');
+        if (ownerCommands ? /^\/(?:help|帮助|menu|菜单)$/i.test(plainContent) : (plainContent === '/help' || plainContent === '/帮助')) {
+          await sendToQQ(key, ownerCommands
+            ? ownerCommands.buildOwnerHelpMenu({ botLabel: 'TealBridge' })
+            : '【TealBridge 管理员手机遥控指令】\n/status 或 /状态 : 查看桥接、二代、Gemini与人设状态\n/quota 或 /额度 : 查询 Antigravity 账号剩余额度与积分（加 刷新 可强制重查）\n/pause 或 /暂停 : 暂停二代（停止自动唤醒与回复）\n/resume 或 /恢复 : 恢复二代正常运行\n/proactive 或 /冒泡 : 立即在当前会话主动冒泡一次\n/silent 或 /静默 : 群友消息不回复，仅回复你\n/active 或 /正常 : 退出静默，正常回复所有人\n/role [角色名] : 切换角色人设（/role clear 清除）\n/reset 或 /重置 : 重置当前会话为全新上下文');
           return;
         }
         if (/^\/(?:quota|额度|余额)(?:\s+(?:refresh|刷新|1))?$/i.test(plainContent)) {
@@ -482,12 +486,44 @@ export function createHandleIncoming(deps) {
           }
           const force = /\s+(?:refresh|刷新|1)$/i.test(plainContent);
           try {
-            const qRes = await antigravityCli.probeQuota({ force });
-            const msg = antigravityCli.formatQuotaReport ? antigravityCli.formatQuotaReport(qRes) : JSON.stringify(qRes);
-            await sendToQQ(key, msg);
+            if (ownerCommands) {
+              const [qRes, extraLines] = await Promise.all([
+                antigravityCli.probeQuota({ force }),
+                ownerCommands.buildQuotaExtraLines({ ROOT, openCodeGoLedger, fetchSearchBalance, loadSearchConfig, force })
+              ]);
+              const baseMsg = antigravityCli.formatQuotaReport ? antigravityCli.formatQuotaReport(qRes) : JSON.stringify(qRes);
+              const msg = extraLines.length ? `${baseMsg}\n\n【其他账户 / 订阅余额】\n${extraLines.join('\n')}` : baseMsg;
+              await sendToQQ(key, msg);
+            } else {
+              const qRes = await antigravityCli.probeQuota({ force });
+              const msg = antigravityCli.formatQuotaReport ? antigravityCli.formatQuotaReport(qRes) : JSON.stringify(qRes);
+              await sendToQQ(key, msg);
+            }
           } catch (err) {
             await sendToQQ(key, `⚠️ 查询 Antigravity 额度出错：${err?.message ?? err}`);
           }
+          return;
+        }
+        if (ownerCommands && /^\/(?:account|账号|账户)$/i.test(plainContent)) {
+          const msg = await ownerCommands.buildAccountReport({
+            cfg,
+            antigravityCli,
+            ROOT,
+            openCodeGoLedger,
+            fetchSearchBalance,
+            loadSearchConfig
+          });
+          await sendToQQ(key, msg);
+          return;
+        }
+        if (ownerCommands && /^\/(?:models|model|模型)$/i.test(plainContent)) {
+          const msg = ownerCommands.buildModelsReport({ cfg, antigravityCli, ROOT });
+          await sendToQQ(key, msg);
+          return;
+        }
+        if (ownerCommands && /^\/(?:check|health|diag|体检)$/i.test(plainContent)) {
+          const msg = await ownerCommands.buildHealthCheckReport({ cfg, antigravityCli, healthSnapshot });
+          await sendToQQ(key, msg);
           return;
         }
         if (plainContent === '/status' || plainContent === '/状态') {
@@ -668,8 +704,8 @@ export function createHandleIncoming(deps) {
         feedStyleWindow(key, event.sender?.card || event.sender?.nickname || String(event.user_id), plainContent);
       }
 
-      // 角色扮演提示注入（仅注入给 agent，不影响群友之间的正常对话语义）
-      const roleHint = currentRoleHint();
+      // 角色扮演提示注入（仅注入给 agent，不影响群友之间的正常对话语义；群聊/非主人私聊剥离 〔私密〕 小节）
+      const roleHint = currentRoleHint({ isGroup: kind === 'group', chatKey: key });
 
       // 群聊里带发送者信息，私聊不用；角色提示注入到消息开头（agent 可见）；
       // 管理员消息带身份标记（供 agent 识别，但其权限仍受工具面硬限制）
@@ -737,7 +773,7 @@ export function createHandleIncoming(deps) {
 
         // 触发成功：进入活跃，贴最近上下文 + 当前消息 + 人格（仅此一次），让 AI 回复
         enterActive(key);
-        const roleHint = currentRoleHint();
+        const roleHint = currentRoleHint({ isGroup: kind === 'group', chatKey: key });
         const currentLine = (isOwner && kind === 'private') ? `【管理员】${sender}：${textContent}` : `${sender}：${textContent}`;
         const directionHint = textContent.includes('[引用') ? DIRECTION_HINT + '\n' : '';
         const replyInstruction = direct
@@ -1483,7 +1519,7 @@ export function createPumpMux(deps) {
                       }
                     }
                   } else if (live.currentMode === 'reserved2') {
-                    log(`[reserved2] AI 内部输出（不自动转发）(${key}): ${plain.slice(0, 80)}`);
+                    log(`[reserved2] AI 内部输出（不自动转发）(${key})，${plain.length} 字`);
                     appendActivity(`${key} [reserved2] AI 内部输出：${plain.slice(0, 80)}${plain.length > 80 ? '…' : ''}`);
                   } else {
                     if (shouldBlockSilentReply(key)) {

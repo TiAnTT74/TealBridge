@@ -20,6 +20,22 @@ import { normalizeGenericChannelConfig } from '../../generic-adapter.js';
 import { normalizeChannelsConfig } from '../../channel-adapter.js';
 import { normalizeSharedMemoryConfig } from '../../shared-memory.js';
 import { normalizeOpenAiCompatConfig } from '../../openai-compat.js';
+import { writeConfigPreservingDpapi, maskSecretValue } from '../../ops/dpapi-secrets.js';
+
+function redactOneBotSection(section = {}) {
+  const s = section && typeof section === 'object' ? section : {};
+  const acc = String(s.accessToken || '');
+  const httpAcc = String(s.httpAccessToken || '');
+  return {
+    ...s,
+    accessToken: '',
+    httpAccessToken: '',
+    accessTokenMasked: maskSecretValue(acc),
+    httpAccessTokenMasked: maskSecretValue(httpAcc),
+    hasAccessToken: Boolean(acc),
+    hasHttpAccessToken: Boolean(httpAcc),
+  };
+}
 
 const SAFE_READ_ACTIONS = new Set([
   'get_login_info',
@@ -33,13 +49,7 @@ export function registerOneBotRoutes(add, deps) {
   const persistConfigSection = (patchFn) => {
     const cfgFile = path.join(ROOT, 'config.json');
     if (!fs.existsSync(cfgFile)) return;
-    let rawText = fs.readFileSync(cfgFile, 'utf8');
-    const hadBom = rawText.charCodeAt(0) === 0xFEFF;
-    if (hadBom) rawText = rawText.slice(1);
-    const disk = JSON.parse(rawText);
-    patchFn(disk);
-    const serialized = JSON.stringify(disk, null, 2) + '\n';
-    fs.writeFileSync(cfgFile, hadBom ? `\uFEFF${serialized}` : serialized, 'utf8');
+    writeConfigPreservingDpapi(cfgFile, patchFn);
   };
 
   const isAgentCall = (req) => Boolean(req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined);
@@ -53,7 +63,7 @@ export function registerOneBotRoutes(add, deps) {
       sendJson({
         ok: true,
         presets: ONEBOT_PRESETS,
-        current: resolveOneBotSection(cfg),
+        current: redactOneBotSection(resolveOneBotSection(cfg)),
         transport: bot?.activeTransportSummary ?? null,
         connected: Boolean(bot?.isConnected),
         self: bot?.selfInfo ?? null,
@@ -77,6 +87,23 @@ export function registerOneBotRoutes(add, deps) {
     },
   });
 
+function resolveOneBotPayloadWithSecrets(body, curSec) {
+  const mergedBody = { ...(body || {}) };
+  if (!mergedBody.clearAccessToken) {
+    const incomingAcc = String(mergedBody.accessToken ?? '').trim();
+    if (!incomingAcc || incomingAcc.includes('****')) mergedBody.accessToken = curSec.accessToken || '';
+  } else {
+    mergedBody.accessToken = '';
+  }
+  if (!mergedBody.clearHttpAccessToken) {
+    const incomingHttpAcc = String(mergedBody.httpAccessToken ?? '').trim();
+    if (!incomingHttpAcc || incomingHttpAcc.includes('****')) mergedBody.httpAccessToken = curSec.httpAccessToken || '';
+  } else {
+    mergedBody.httpAccessToken = '';
+  }
+  return normalizeOneBotConfig(mergedBody, curSec);
+}
+
   add({
     method: 'POST',
     path: '/api/onebot/test',
@@ -84,9 +111,10 @@ export function registerOneBotRoutes(add, deps) {
     handler: async ({ req, readBody, sendJson }) => {
       if (isAgentCall(req)) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
       const body = await readBody();
+      const curSec = resolveOneBotSection(cfg);
       const candidate = body?.useActive
-        ? resolveOneBotSection(cfg)
-        : normalizeOneBotConfig(body || {}, resolveOneBotSection(cfg));
+        ? curSec
+        : resolveOneBotPayloadWithSecrets(body, curSec);
       const result = await probeOneBotConnection(candidate, bot);
       sendJson(result);
     },
@@ -99,7 +127,16 @@ export function registerOneBotRoutes(add, deps) {
     handler: async ({ req, readBody, sendJson }) => {
       if (isAgentCall(req)) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
       const body = await readBody();
-      const next = normalizeOneBotConfig(body || {}, resolveOneBotSection(cfg));
+      const curSec = resolveOneBotSection(cfg);
+      const next = resolveOneBotPayloadWithSecrets(body, curSec);
+      // 先原子持久化到磁盘，写盘成功后再更新运行期 cfg 与热重连，避免写盘失败污染内存状态
+      try {
+        const cfgFile = path.join(ROOT, 'config.json');
+        persistOneBotEndpoint(cfgFile, next);
+      } catch (err) {
+        sendJson({ ok: false, error: `写入 config.json 失败：${err?.message ?? err}` }, 500);
+        return;
+      }
       cfg.onebot = {
         ...next,
         followDiscoveredEndpoint: body?.followDiscoveredEndpoint !== false,
@@ -112,13 +149,6 @@ export function registerOneBotRoutes(add, deps) {
           accessToken: next.httpAccessToken || next.accessToken,
         };
       }
-      try {
-        const cfgFile = path.join(ROOT, 'config.json');
-        persistOneBotEndpoint(cfgFile, next);
-      } catch (err) {
-        sendJson({ ok: false, error: `写入 config.json 失败：${err?.message ?? err}` }, 500);
-        return;
-      }
       let transport = null;
       if (bot && typeof bot.reconfigure === 'function') {
         transport = await bot.reconfigure(next);
@@ -127,7 +157,7 @@ export function registerOneBotRoutes(add, deps) {
       sendJson({
         ok: true,
         saved: true,
-        onebot: next,
+        onebot: redactOneBotSection(next),
         transport,
       });
     },

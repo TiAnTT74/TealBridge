@@ -1,5 +1,10 @@
 import fs from 'node:fs';
 import {
+  isDpapiCiphertext,
+  dpapiUnprotectString,
+  writeConfigPreservingDpapi,
+} from './ops/dpapi-secrets.js';
+import {
   discoverLocalOneBotConfig,
   inspectLocalOneBotConfigFile,
   normalizeOneBotConfig,
@@ -131,23 +136,33 @@ export async function discoverOneBotConnection({
 }
 
 /**
- * Persist confirmed OneBot v11 settings to config.json idempotently while preserving UTF-8 BOM.
+ * Persist confirmed OneBot v11 settings to config.json idempotently while preserving UTF-8 BOM and DPAPI encryption.
  */
+function resolvePlainDiskToken(raw) {
+  const s = String(raw ?? '');
+  if (!isDpapiCiphertext(s)) return s;
+  try {
+    return dpapiUnprotectString(s);
+  } catch {
+    return s;
+  }
+}
+
 export function persistOneBotEndpoint(cfgPath, endpoint = {}) {
   let text = fs.readFileSync(cfgPath, 'utf8');
-  const hadBom = text.charCodeAt(0) === 0xFEFF;
-  if (hadBom) text = text.slice(1);
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const cfg = JSON.parse(text);
   const cur = { ...(cfg.snowluma ?? {}), ...(cfg.onebot ?? {}) };
-  const next = { ...cur };
   const changed = {};
+  const updates = {};
 
-  const consider = (key, value, { allowEmpty = false } = {}) => {
+  const consider = (key, value, { allowEmpty = false, secret = false } = {}) => {
     if (value === undefined || value === null) return;
     if (!allowEmpty && value === '') return;
-    if (String(cur[key] ?? '') === String(value)) return;
-    changed[key] = { from: cur[key] ?? null, to: value };
-    next[key] = value;
+    const curCmp = secret ? resolvePlainDiskToken(cur[key] ?? '') : String(cur[key] ?? '');
+    if (curCmp === String(value)) return;
+    changed[key] = secret ? { changed: true } : { from: cur[key] ?? null, to: value };
+    updates[key] = value;
   };
 
   consider('preset', endpoint.preset);
@@ -155,25 +170,27 @@ export function persistOneBotEndpoint(cfgPath, endpoint = {}) {
   consider('wsUrl', endpoint.wsUrl);
   consider('httpUrl', endpoint.httpUrl, { allowEmpty: true });
   consider('reversePath', endpoint.reversePath);
-  consider('accessToken', endpoint.accessToken, { allowEmpty: endpoint.accessToken === '' });
-  consider('httpAccessToken', endpoint.httpAccessToken, { allowEmpty: true });
+  consider('accessToken', endpoint.accessToken, { allowEmpty: endpoint.accessToken === '', secret: true });
+  consider('httpAccessToken', endpoint.httpAccessToken, { allowEmpty: true, secret: true });
   if (typeof endpoint.tokenInQuery === 'boolean' && Boolean(cur.tokenInQuery) !== endpoint.tokenInQuery) {
     changed.tokenInQuery = { from: Boolean(cur.tokenInQuery), to: endpoint.tokenInQuery };
-    next.tokenInQuery = endpoint.tokenInQuery;
+    updates.tokenInQuery = endpoint.tokenInQuery;
   }
 
   if (Object.keys(changed).length === 0) return { updated: false, changed: {} };
-  cfg.onebot = next;
-  if (cfg.snowluma && typeof cfg.snowluma === 'object') {
-    cfg.snowluma = {
-      ...cfg.snowluma,
-      ...(next.wsUrl ? { wsUrl: next.wsUrl } : {}),
-      ...(next.httpUrl !== undefined ? { httpUrl: next.httpUrl } : {}),
-      ...(next.accessToken !== undefined ? { accessToken: next.accessToken } : {}),
-    };
-  }
-  const serialized = JSON.stringify(cfg, null, 2) + '\n';
-  fs.writeFileSync(cfgPath, hadBom ? `\uFEFF${serialized}` : serialized, 'utf8');
+  writeConfigPreservingDpapi(cfgPath, (disk) => {
+    const base = { ...(disk.snowluma ?? {}), ...(disk.onebot ?? {}) };
+    const next = { ...base, ...updates };
+    disk.onebot = next;
+    if (disk.snowluma && typeof disk.snowluma === 'object') {
+      disk.snowluma = {
+        ...disk.snowluma,
+        ...(updates.wsUrl !== undefined ? { wsUrl: next.wsUrl } : {}),
+        ...(updates.httpUrl !== undefined ? { httpUrl: next.httpUrl } : {}),
+        ...(updates.accessToken !== undefined ? { accessToken: next.accessToken } : {}),
+      };
+    }
+  });
   return { updated: true, changed };
 }
 
@@ -181,7 +198,7 @@ export function persistOneBotToken(cfgPath, newToken) {
   let text = fs.readFileSync(cfgPath, 'utf8');
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   const parsed = JSON.parse(text);
-  const old = String(parsed.onebot?.accessToken ?? parsed.snowluma?.accessToken ?? '');
+  const old = resolvePlainDiskToken(parsed.onebot?.accessToken ?? parsed.snowluma?.accessToken ?? '');
   const r = persistOneBotEndpoint(cfgPath, { accessToken: newToken });
-  return { updated: r.updated, from: old, to: newToken };
+  return { updated: r.updated, from: old ? '***' : '', to: newToken ? '***' : '' };
 }
