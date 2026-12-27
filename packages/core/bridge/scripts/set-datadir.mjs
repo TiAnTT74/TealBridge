@@ -16,12 +16,13 @@ import { CODE_ROOT, CORE_ROOT, isPathInside, readDataDirRedirect, resolveDataDir
 const pointerFile = path.join(os.homedir(), '.gemini', 'tealbridge-datadir.json');
 const legacyPointerFile = path.join(os.homedir(), '.gemini', 'hakimi-qq-datadir.json');
 const args = process.argv.slice(2);
+const repoRoot = path.resolve(CORE_ROOT, '..', '..', '..');
 
-function resolveCurrentEdition() {
-  const ed = path.basename(path.dirname(path.resolve(CODE_ROOT))).toLowerCase();
+function resolveCurrentEdition(codeRoot = CODE_ROOT) {
+  const ed = path.basename(path.dirname(path.resolve(codeRoot))).toLowerCase();
   if (ed === 'pure-agy' || ed === 'pure-dsh') return ed;
-  if (fs.existsSync(path.join(CODE_ROOT, 'scripts', 'setup-dsh.mjs'))) return 'pure-dsh';
-  if (fs.existsSync(path.join(CODE_ROOT, 'src', 'antigravity-cli.js'))) return 'pure-agy';
+  if (fs.existsSync(path.join(codeRoot, 'scripts', 'setup-dsh.mjs'))) return 'pure-dsh';
+  if (fs.existsSync(path.join(codeRoot, 'src', 'antigravity-cli.js'))) return 'pure-agy';
   return 'default';
 }
 
@@ -43,17 +44,38 @@ function getFlagValue(flag) {
   return '';
 }
 
-const editionArg = getFlagValue('--edition') || resolveCurrentEdition();
+const explicitEdition = getFlagValue('--edition').toLowerCase();
+const detectedEdition = resolveCurrentEdition(CODE_ROOT);
+const editionArg = explicitEdition || detectedEdition;
+
+// 当用户通过 --edition pure-agy / pure-dsh 从仓库根目录运行时，自动绑定对应端的 bridge 目录，防止错读 packages/core/data
+let effectiveCodeRoot = CODE_ROOT;
+if ((editionArg === 'pure-agy' || editionArg === 'pure-dsh') && resolveCurrentEdition(effectiveCodeRoot) !== editionArg) {
+  const candidateBridge = path.join(repoRoot, editionArg, 'bridge');
+  if (fs.existsSync(candidateBridge)) effectiveCodeRoot = candidateBridge;
+}
 
 if (args.length === 0) {
   console.log(JSON.stringify({
     edition: editionArg,
-    codeRoot: CODE_ROOT,
-    dataDir: resolveDataDir(),
+    codeRoot: effectiveCodeRoot,
+    dataDir: resolveDataDir('', { codeRoot: effectiveCodeRoot }),
     redirectPointer: readDataDirRedirect(os.homedir(), editionArg) || null,
     pointerFile,
   }, null, 2));
   process.exit(0);
+}
+
+const VALID_EDITIONS = new Set(['pure-agy', 'pure-dsh', 'all']);
+if (!VALID_EDITIONS.has(editionArg)) {
+  console.error(
+    `[set-datadir] ❌ 无法识别目标版本端（当前解析为 "${editionArg}"，禁止静默写入 default）。\n`
+    + '请改用按端执行命令：\n'
+    + '  npm run set-datadir --workspace=@tealbridge/pure-agy -- <目标路径> --migrate\n'
+    + '  npm run set-datadir --workspace=@tealbridge/pure-dsh -- <目标路径> --migrate\n'
+    + '或显式传入 --edition pure-agy | pure-dsh | all。'
+  );
+  process.exit(1);
 }
 
 if (args.includes('--reset')) {
@@ -74,11 +96,11 @@ if (args.includes('--reset')) {
     fs.rmSync(pointerFile, { force: true });
     fs.rmSync(legacyPointerFile, { force: true });
   }
-  console.log(`Removed pointer for edition=${editionArg}. Active dataDir: ${resolveDataDir()}`);
+  console.log(`Removed pointer for edition=${editionArg}. Active dataDir: ${resolveDataDir('', { codeRoot: effectiveCodeRoot })}`);
   process.exit(0);
 }
 
-const skipFlags = new Set(['--edition']);
+const skipFlags = new Set(['--edition', '--bridge-root']);
 let rawTarget = '';
 for (let i = 0; i < args.length; i += 1) {
   if (skipFlags.has(args[i])) { i += 1; continue; }
@@ -86,25 +108,24 @@ for (let i = 0; i < args.length; i += 1) {
 }
 
 if (!rawTarget) {
-  console.error('Missing target directory. Example: npm run set-datadir -- D:\\TealBridgeData [--migrate]');
+  console.error('Missing target directory. Example: npm run set-datadir --workspace=@tealbridge/pure-agy -- D:\\TealBridgeData --migrate');
   process.exit(1);
 }
 
 const targetDir = path.resolve(rawTarget);
-const repoRoot = path.resolve(CORE_ROOT, '..', '..', '..');
 const hasOverlap = (dir) => isPathInside(dir, targetDir) || isPathInside(targetDir, dir);
 
 if (
-  hasOverlap(CODE_ROOT)
+  hasOverlap(effectiveCodeRoot)
   || hasOverlap(CORE_ROOT)
   || hasOverlap(repoRoot)
-  || hasOverlap(path.dirname(CODE_ROOT))
+  || hasOverlap(path.dirname(effectiveCodeRoot))
 ) {
-  console.error(`Refusing to place DATA_DIR inside or wrapping code/repository directory (${CODE_ROOT} / ${repoRoot}). Choose an external folder such as ${path.resolve(repoRoot, '..', 'TealBridgeData')}.`);
+  console.error(`Refusing to place DATA_DIR inside or wrapping code/repository directory (${effectiveCodeRoot} / ${repoRoot}). Choose an external folder such as ${path.resolve(repoRoot, '..', 'TealBridgeData')}.`);
   process.exit(1);
 }
 
-const previousDir = resolveDataDir();
+const previousDir = resolveDataDir('', { codeRoot: effectiveCodeRoot });
 fs.mkdirSync(targetDir, { recursive: true });
 
 if (args.includes('--migrate') && fs.existsSync(previousDir) && previousDir.toLowerCase() !== targetDir.toLowerCase()) {

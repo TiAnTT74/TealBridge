@@ -62,6 +62,20 @@ const mirrorArchiveUrl = argVal('--mirror-archive-url') || (!checkOnly ? argVal(
 const expectedSha256 = argVal('--sha256');
 const allowedHosts = argList('--allowed-host');
 
+// 防呆拦截：若用户漏写 `--zip`（或被外层 npm 命令吞掉导致压缩包路径变成裸位置参数），立刻报错阻止误走在线更新
+const FLAGS_WITH_VALUE = new Set(['--zip', '--repo', '--branch', '--manifest-url', '--mirror', '--mirror-archive-url', '--sha256', '--allowed-host', '--bridge-root']);
+const strayPositionals = [];
+for (let i = 2; i < process.argv.length; i += 1) {
+  const tok = String(process.argv[i] || '');
+  if (FLAGS_WITH_VALUE.has(tok)) { i += 1; continue; }
+  if (tok.startsWith('--')) continue;
+  strayPositionals.push(tok);
+}
+if (!zipPath && strayPositionals.some((p) => /\.(?:zip|tar\.gz|tgz)$/i.test(p))) {
+  console.error(`[update] ❌ 检测到未带 --zip 标志的压缩包参数（${strayPositionals.join(', ')}），已阻止回落为在线更新。请使用：npm run update:agy -- --zip "<完整路径>" 或 npm run update --workspace=@tealbridge/pure-agy -- --zip "<完整路径>"`);
+  process.exit(1);
+}
+
 try {
   if (zipPath) {
     const abs = path.resolve(zipPath);

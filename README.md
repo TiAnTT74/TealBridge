@@ -167,7 +167,9 @@ npm run start:agy
 npm run start:dsh
 ```
 
-> **提示**：`pure-agy` 与 `pure-dsh` 默认都监听 `3100`（控制台）和 `3199`（桌面面板），不要同时启动两个分支；如需并跑请在 `DATA_DIR/config.json` 修改 `consolePort` 或设置环境变量 `TQ_CLIENT_PORT`。
+> **提示**：`pure-agy` 与 `pure-dsh` 默认都监听 `3100`（桥接控制台）和 `3199`（桌面面板），不要同时启动两个分支；如需并跑或自定义端口，**桥接端口**与**桌面面板端口**需分别配置：
+> - 桥接端口：在对应端的 `DATA_DIR/config.json` 中修改 `consolePort`（桌面客户端会自动读取新端口用于探测、代理与状态查询）；
+> - 桌面面板端口：设置环境变量 `TQ_CLIENT_PORT`（如 `TQ_CLIENT_PORT=3299`）。
 
 <details>
 <summary>Windows / 跨平台启动桌面控制面板（<code>3199</code>，可选，支持免输口令内嵌控制台）</summary>
@@ -177,7 +179,7 @@ npm run start:dsh
 
 </details>
 
-首次启动时，`packages/core/bridge/src/runtime-paths.js` 会把可写配置、记忆与角色卡隔离初始化到 `DATA_DIR`（默认 `<branch>/data/`，可用 `node packages/core/bridge/scripts/set-datadir.mjs <路径> --migrate` 迁移）：
+首次启动时，`packages/core/bridge/src/runtime-paths.js` 会把可写配置、记忆与角色卡隔离初始化到 `DATA_DIR`（默认 `<branch>/data/`，如需迁移到外部目录请按端执行 `npm run set-datadir --workspace=@tealbridge/pure-agy -- <目标路径> --migrate` 或 `--workspace=@tealbridge/pure-dsh`）：
 - **内置人设模板（共 3 套，首次启动自动复制到 `DATA_DIR/roles/`）**：
   - [`哈基米-默认模板.md`](packages/core/bridge/roles/%E5%93%88%E5%9F%BA%E7%B1%B3-%E9%BB%98%E8%AE%A4%E6%A8%A1%E6%9D%BF.md)（**当前 `config.example.json` 默认启用**）
   - [`通用猫娘伙伴.md`](packages/core/bridge/roles/%E9%80%9A%E7%94%A8%E7%8C%AB%E5%A8%98%E4%BC%99%E4%BC%B4.md)（温和贴心、零历史绑定）
@@ -213,10 +215,13 @@ npm run start:dsh
 
 ### 1. 在线或离线包无损升级（保留 `DATA_DIR` 与 `client/settings.json`）
 
+> ⚠️ **V1.0.4 老用户首次跨大版本升级必看**：V1.0.4 旧版在线更新器仅同步单端，跨大版本升级会导致另一端入口与新版共享核心失配。**从 V1.0.4 升级至 V2.0.x 请统一使用新版整仓离线脚本**（见 [`docs/V2.0.0升级与魔改迁移指南.md`](docs/V2.0.0升级与魔改迁移指南.md)）。升级到 **V2.0.1+** 后，双端已统一同步并接入防降级与全量模块依赖图门禁，后续小版本均可一键无损在线/离线 ZIP 升级。
+
 ```bash
-cd pure-agy/bridge   # 或 pure-dsh/bridge
-npm run update:check
-npm run update
+# 仓库根目录按端在线升级（离线包追加 -- --zip "<完整ZIP路径>"）
+npm run update:check:agy   # 或 update:check:dsh
+npm run update:agy         # 或 update:dsh
+npm run update:agy -- --zip "<完整ZIP路径>"
 ```
 
 自定义第三方镜像域名必须同时在 `DATA_DIR/config.json` 的 `updater` 段显式填写 `"allowedHosts": [...]` 与 `"expectedSha256": "<sha256>"`；也可在控制台直接上传 `.zip` / `.tar.gz` 更新包（纯 Node UTF-8 解压，校验失败自动回滚）。

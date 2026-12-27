@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { classifyDiagnosticError } from './diagnostics-zip.js';
 
 /** 解析提示词各 `【标题】` 段落体积及无标题散行体积。 */
 export function computePromptBill(promptText) {
@@ -77,20 +78,23 @@ export function createToolHealthTracker({ dataDir, log = () => {} } = {}) {
 
   function report(name, ok, error = '') {
     const k = String(name || 'unknown');
-    const cur = streaks.get(k) || { name: k, consecutiveFails: 0, totalCalls: 0, totalFails: 0, lastError: '', lastAt: 0, status: 'ok' };
+    const cur = streaks.get(k) || { name: k, consecutiveFails: 0, totalCalls: 0, totalFails: 0, lastError: '', lastErrorCategory: 'none', lastAt: 0, status: 'ok' };
     cur.totalCalls += 1;
     cur.lastAt = Date.now();
     if (ok) {
       cur.consecutiveFails = 0;
       cur.status = 'ok';
+      cur.lastError = '';
+      cur.lastErrorCategory = 'none';
     } else {
       cur.consecutiveFails += 1;
       cur.totalFails += 1;
       cur.lastError = String(error || '').slice(0, 160);
+      cur.lastErrorCategory = classifyDiagnosticError(error);
       cur.status = cur.consecutiveFails >= 3 ? 'bad' : (cur.consecutiveFails >= 2 ? 'warn' : 'ok');
-      appendEvent({ at: cur.lastAt, type: 'tool_fail', name: k, streak: cur.consecutiveFails, status: cur.status, error: cur.lastError });
+      appendEvent({ at: cur.lastAt, type: 'tool_fail', name: k, streak: cur.consecutiveFails, status: cur.status, errorCategory: cur.lastErrorCategory });
       if (cur.consecutiveFails >= 2) {
-        log(`[tool-health] 工具 ${k} 连续失败 ${cur.consecutiveFails} 次（${cur.status}）：${cur.lastError}`);
+        log(`[tool-health] 工具 ${k} 连续失败 ${cur.consecutiveFails} 次（${cur.status}，category=${cur.lastErrorCategory}）`);
       }
     }
     streaks.set(k, cur);
@@ -99,11 +103,19 @@ export function createToolHealthTracker({ dataDir, log = () => {} } = {}) {
 
   /** B6：记录模型空回复或 finishReason=length（推理预算吃满被截断导致零输出） */
   function reportModelAnomaly({ key = '', reason = '', finishReason = '', emptyOutput = false } = {}) {
-    const ev = { at: Date.now(), type: 'model_anomaly', key: String(key || ''), reason: String(reason || ''), finishReason: String(finishReason || ''), emptyOutput: !!emptyOutput };
+    const ev = {
+      at: Date.now(),
+      type: 'model_anomaly',
+      key: String(key || ''),
+      reason: String(reason || ''),
+      reasonCategory: classifyDiagnosticError(reason),
+      finishReason: String(finishReason || ''),
+      emptyOutput: !!emptyOutput,
+    };
     modelAnomalies.push(ev);
     if (modelAnomalies.length > 50) modelAnomalies.shift();
-    appendEvent(ev);
-    log(`⚠️ [model-health] ${ev.key || 'session'} 异常完成（reason=${ev.reason || ev.finishReason || '?'}，empty=${ev.emptyOutput}）`);
+    appendEvent({ at: ev.at, type: ev.type, reasonCategory: ev.reasonCategory, finishReason: ev.finishReason, emptyOutput: ev.emptyOutput });
+    log(`⚠️ [model-health] ${ev.key || 'session'} 异常完成（category=${ev.reasonCategory || ev.finishReason || '?'}，empty=${ev.emptyOutput}）`);
     return ev;
   }
 
@@ -118,7 +130,33 @@ export function createToolHealthTracker({ dataDir, log = () => {} } = {}) {
     };
   }
 
-  return { report, reportModelAnomaly, snapshot };
+  /** 专供脱敏诊断包导出的结构化快照：严禁包含自由错误文本、会话键或业务详情 */
+  function diagSnapshot() {
+    const tools = [...streaks.values()].map((t) => ({
+      name: t.name,
+      status: t.status,
+      consecutiveFails: t.consecutiveFails,
+      totalCalls: t.totalCalls,
+      totalFails: t.totalFails,
+      lastAt: t.lastAt,
+      lastErrorCategory: t.status === 'ok' && t.consecutiveFails === 0 ? 'none' : (t.lastErrorCategory || 'none'),
+    }));
+    const degraded = tools.filter((t) => t.status === 'bad' || t.status === 'warn');
+    return {
+      ok: !tools.some((t) => t.status === 'bad'),
+      degradedCount: degraded.length,
+      tools,
+      modelAnomalies: modelAnomalies.slice(-10).map((ev) => ({
+        at: ev.at,
+        type: ev.type,
+        reasonCategory: ev.reasonCategory || classifyDiagnosticError(ev.reason),
+        finishReason: ev.finishReason || '',
+        emptyOutput: Boolean(ev.emptyOutput),
+      })),
+    };
+  }
+
+  return { report, reportModelAnomaly, snapshot, diagSnapshot };
 }
 
 export function createPrivacyLock() {

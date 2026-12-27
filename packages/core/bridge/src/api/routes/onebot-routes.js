@@ -114,8 +114,8 @@ function resolveOneBotPayloadWithSecrets(body, curSec) {
       const curSec = resolveOneBotSection(cfg);
       const candidate = body?.useActive
         ? curSec
-        : resolveOneBotPayloadWithSecrets(body, curSec);
-      const result = await probeOneBotConnection(candidate, bot);
+        : { ...resolveOneBotPayloadWithSecrets(body, curSec), clearAccessToken: Boolean(body?.clearAccessToken) };
+      const result = await probeOneBotConnection(candidate, bot, curSec);
       sendJson(result);
     },
   });

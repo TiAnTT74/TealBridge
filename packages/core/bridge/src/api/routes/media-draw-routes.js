@@ -1136,11 +1136,8 @@ export function registerMediaDrawRoutes(add, deps) {
         handler: async ({ sendJson, readBody }) => {
           const body = await readBody();
           const configFile = path.join(ROOT, 'config.json');
-          const file = readConfigObject(configFile);
           const prev = (cfg.flow && typeof cfg.flow === 'object') ? cfg.flow : {};
-
-          const updated = {
-            ...prev,
+          const patchFields = {
             enabled: body.enabled !== false,
             proxyUrl: String(body.proxyUrl ?? prev.proxyUrl ?? 'http://127.0.0.1:7890').trim(),
             projectUrl: String(body.projectUrl || prev.projectUrl || '').trim(),
@@ -1151,20 +1148,42 @@ export function registerMediaDrawRoutes(add, deps) {
             count: String(body.count || prev.count || 'x1').trim(),
             upscale2k: body.upscale2k !== undefined ? Boolean(body.upscale2k) : (prev.upscale2k !== false)
           };
-          if (typeof body.stylePreset === 'string') {
-            const sp = body.stylePreset.trim();
-            if (sp) updated.stylePreset = sp;
-            else delete updated.stylePreset;
-          }
-          if (typeof body.negativePreset === 'string') {
-            const np = body.negativePreset.trim();
-            if (np) updated.negativePreset = np;
-            else delete updated.negativePreset;
+          const hasStylePreset = typeof body.stylePreset === 'string';
+          const hasNegativePreset = typeof body.negativePreset === 'string';
+          const spVal = hasStylePreset ? body.stylePreset.trim() : '';
+          const npVal = hasNegativePreset ? body.negativePreset.trim() : '';
+
+          try {
+            // 仅基于磁盘原 flow 对象增量合并本次编辑字段，保护任何历史扩展凭据密文不被运行态对象覆写或清空
+            writeConfigPreservingDpapi(configFile, (diskNext) => {
+              const diskPrev = (diskNext.flow && typeof diskNext.flow === 'object') ? diskNext.flow : {};
+              const nextFlow = { ...diskPrev, ...patchFields };
+              if (hasStylePreset) {
+                if (spVal) nextFlow.stylePreset = spVal;
+                else delete nextFlow.stylePreset;
+              }
+              if (hasNegativePreset) {
+                if (npVal) nextFlow.negativePreset = npVal;
+                else delete nextFlow.negativePreset;
+              }
+              diskNext.flow = nextFlow;
+            });
+          } catch (err) {
+            const status = err?.code === 'E_DPAPI_CROSS_ACCOUNT_READONLY' ? 409 : 500;
+            sendJson({ ok: false, error: err?.message || '保存 Google Flow 配置失败', code: err?.code || 'CONFIG_SAVE_FAILED' }, status);
+            return;
           }
 
+          const updated = { ...prev, ...patchFields };
+          if (hasStylePreset) {
+            if (spVal) updated.stylePreset = spVal;
+            else delete updated.stylePreset;
+          }
+          if (hasNegativePreset) {
+            if (npVal) updated.negativePreset = npVal;
+            else delete updated.negativePreset;
+          }
           cfg.flow = updated;
-          file.flow = updated;
-          atomicWriteJson(configFile, file);
           flowService.updateConfig(updated);
 
           log(`[flow] 控制台已更新 Google Flow 配置：启用=${updated.enabled} · 模型[${updated.model}] · 比例[${updated.ratio}] · 思考[${updated.thinking}] · 2K=${updated.upscale2k}`);

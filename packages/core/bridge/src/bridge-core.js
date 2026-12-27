@@ -43,7 +43,7 @@ import { computeExGaussianBubbleDelayMs } from './mind/bio-pacing.js';
 import { buildCommitmentMirrorHint } from './mind/scribe-guard.js';
 import { createInstanceIdentity, acquireInstanceLock, releaseInstanceLock, readHoldMarker } from './ops/instance-lock.js';
 import { classifySendOutcome, createSendReceiptGuard } from './ops/send-receipts.js';
-import { decryptConfigSecretsInPlace } from './ops/dpapi-secrets.js';
+import { decryptConfigSecretsInPlace, writeConfigObjectPreservingDpapi } from './ops/dpapi-secrets.js';
 import { safeFetch, safeFetchBuffer } from './safe-fetch.js';
 import { BotPeerTracker } from './bot-peers.js';
 import { webSearch, fetchSearchBalance, loadSearchConfig, readDshCredential } from './web-search.js';
@@ -363,7 +363,17 @@ function renameWithRetry(from, to, attempts = 4) {
 }
 
 // 原子写 JSON 文件：先写唯一临时文件再 rename，避免进程中断写坏配置，也避免固定临时名被并发/符号链接攻击利用。
-function atomicWriteJson(file, obj) {
+// 当写入目标正是 ROOT/config.json 且未显式声明 rawDpapiWrite 时，统一收口到 writeConfigObjectPreservingDpapi，
+// 确保所有旧路由也具备 DPAPI 密文保留、短凭据自动加密与跨账户 Fail-Closed 保护。
+function atomicWriteJson(file, obj, opts = null) {
+  if (!opts?.rawDpapiWrite) {
+    const absTarget = path.resolve(String(file || '')).toLowerCase();
+    const absConfig = path.resolve(path.join(ROOT, 'config.json')).toLowerCase();
+    if (absTarget === absConfig) {
+      writeConfigObjectPreservingDpapi(file, obj);
+      return;
+    }
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   try {

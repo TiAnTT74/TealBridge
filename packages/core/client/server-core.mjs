@@ -19,7 +19,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { resolveDataDir, setCodeRoot } from '../bridge/src/runtime-paths.js';
-import { checkPluginUpdate, getLocalVersionInfo, performOnlineUpdate } from '../bridge/src/self-updater.js';
+import {
+  checkPluginUpdate,
+  getLocalVersionInfo,
+  performOnlineUpdate,
+  finalizeDeferredBackupCleanup,
+} from '../bridge/src/self-updater.js';
+import { getDpapiConfigStatus } from '../bridge/src/ops/dpapi-secrets.js';
+import { verifyModuleImportGraph } from '../bridge/src/ops/upgrade-manifest.js';
 import { createClientSecurity, hardenTokenFileWin32, sanitizeBridgeProxyPath } from './client-http-guard.mjs';
 import { stopBridgeWithIsolation, checkAndClearHoldBeforeStart } from './bridge-control.mjs';
 
@@ -30,9 +37,11 @@ const ROOT_DIR = path.resolve(HERE, '..');
 const DOCS_ROOT = path.resolve(ROOT_DIR, 'docs');
 const BRIDGE = path.resolve(ROOT_DIR, 'bridge');
 const CORE_CLIENT_DIR = path.resolve(ROOT_DIR, '..', 'packages', 'core', 'client');
-const CORE_BRIDGE_PUBLIC_DIR = path.resolve(ROOT_DIR, '..', 'packages', 'core', 'bridge', 'public');
+const CORE_BRIDGE_DIR = path.resolve(ROOT_DIR, '..', 'packages', 'core', 'bridge');
+const CORE_BRIDGE_PUBLIC_DIR = path.resolve(CORE_BRIDGE_DIR, 'public');
 setCodeRoot(BRIDGE);
 const DATA_DIR = resolveDataDir();
+const PENDING_CLIENT_UPDATE_FILE = path.join(DATA_DIR, 'state', 'pending-client-update.json');
 const GAME_DIR = '';
 const PORT = Number(process.env.TQ_CLIENT_PORT || 3199);
 const clientSec = createClientSecurity({ port: PORT, tokenFile: path.join(HERE, 'logs', '.client-token') });
@@ -61,24 +70,32 @@ function readOneBotMode() {
 }
 
 // ── 服务清单（精简版：TealBridge 主进程 + OneBot + 可选 Ollama） ────────────────
+function resolveOllamaStartScript() {
+  const editionBat = path.join(BRIDGE, 'scripts', 'start-ollama.bat');
+  if (fs.existsSync(editionBat)) return { bat: editionBat, cwd: path.dirname(editionBat) };
+  const coreBat = path.join(CORE_BRIDGE_DIR, 'scripts', 'start-ollama.bat');
+  return { bat: coreBat, cwd: path.dirname(coreBat) };
+}
+
 function getServicesList() {
   const slDir = resolveSnowlumaDir();
   const slBat = fs.existsSync(path.join(slDir, 'start-snowluma.bat'))
     ? path.join(slDir, 'start-snowluma.bat')
     : path.join(slDir, 'launcher.bat');
+  const bridgePort = readBridgeConsolePort();
   const list = [
-    { id: 'bridge', name: 'TealBridge 主进程', port: 3100, kind: 'bridge', desc: 'QQ 桥接 + 控制台' },
+    { id: 'bridge', name: 'TealBridge 主进程', port: bridgePort, kind: 'bridge', desc: 'QQ 桥接 + 控制台' },
     ...(isDsh ? [{ id: 'dsh', name: 'DSH 中枢', port: 3080, kind: 'dsh', desc: 'DeepSeek Harness 推理中枢（关掉会断掉当前对话）', kill: ['DSH'] }] : []),
     { id: 'snowluma', name: 'SnowLuma 网关', port: 3001, extra: [3000], desc: 'QQ 消息的进出口（自备）',
       start: { bat: slBat, cwd: slDir }, kill: ['SnowLuma\\index.mjs', 'SnowLuma/index.mjs', 'snowluma\\index.mjs'] }
   ];
   if (isVectorEnabled()) {
+    const ollamaStart = resolveOllamaStartScript();
     list.push({ id: 'ollama', name: '向量嵌入', port: 11434, desc: 'bge-m3 语义记忆',
-      start: { bat: path.join(BRIDGE, 'scripts', 'start-ollama.bat'), cwd: path.join(BRIDGE, 'scripts') }, kill: ['ollama.exe'] });
+      start: ollamaStart, kill: ['ollama.exe'] });
   }
   return list;
 }
-const SERVICES = getServicesList();
 
 // ── 小工具 ────────────────────────────────────────────────────────────────
 function probe(port, timeoutMs = 400) {
@@ -534,8 +551,9 @@ async function runAutoStart() {
   autoStart.running = true;
   autoStart.at = Date.now();
   autoStart.results = [];
+  const curServices = getServicesList();
   for (const id of ORDER) {
-    const svc = SERVICES.find((x) => x.id === id);
+    const svc = curServices.find((x) => x.id === id);
     if (!svc) continue;
     if (await probe(svc.port)) { autoStart.results.push({ id, state: '已经在跑' }); continue; }
     if (id === 'snowluma') {
@@ -645,10 +663,11 @@ async function watchdogTick() {
   watchdogStats.lastTickAt = Date.now();
   if (!autoStart.enabled || autoStart.running) return;
   const sleepIds = readSleepIds();
+  const curServices = getServicesList();
   for (const id of ORDER) {
     if (suppressed.has(id)) continue;
     if ((failUntil.get(id) || 0) > Date.now()) continue;
-    const svc = SERVICES.find((x) => x.id === id);
+    const svc = curServices.find((x) => x.id === id);
     if (!svc || !svc.port) continue;
     if (await probe(svc.port)) { downStreak.delete(id); failCount.delete(id); continue; }
     if (sleepIds[id]) { downStreak.delete(id); failCount.delete(id); continue; }
@@ -711,15 +730,16 @@ function readJsonSafe(p) {
   } catch { return null; }
 }
 
-// 通用：向桥接 3100 发起本地 GET JSON 请求（免密读取控制台态接口）
+// 通用：向桥接实际控制台端口发起本地 GET JSON 请求（免密读取控制台态接口）
 function fetchBridgeJson(reqPath, tok, timeoutMs = 800) {
   return new Promise((resolve) => {
     let settled = false;
     const done = (v) => { if (!settled) { settled = true; resolve(v); } };
     try {
+      const bridgePort = readBridgeConsolePort();
       const req = http.get({
         host: '127.0.0.1',
-        port: 3100,
+        port: bridgePort,
         path: reqPath,
         headers: tok ? { 'x-console-token': tok } : {},
         timeout: timeoutMs
@@ -791,9 +811,42 @@ function resolveCurrentDshDesc(cfg) {
   return `DeepSeek Harness · ${provLabel}（关掉会断掉当前对话）`;
 }
 
+function buildDpapiStatusItem(cfg) {
+  const st = getDpapiConfigStatus(cfg || {});
+  if (!st.supported) {
+    return { id: 'dpapi', label: '凭据加密', value: '仅 Windows 支持', tone: 'dim', detail: '当前系统不支持 Windows DPAPI 保险箱' };
+  }
+  if (st.dpapiEnabled) {
+    if (st.plaintextCount > 0) {
+      return {
+        id: 'dpapi',
+        label: '凭据加密',
+        value: `DPAPI（${st.encryptedCount} 密文 / ${st.plaintextCount} 明文）`,
+        tone: 'warn',
+        detail: `已开启 Windows DPAPI，但仍有 ${st.plaintextCount} 项明文凭据待加密`,
+      };
+    }
+    return {
+      id: 'dpapi',
+      label: '凭据加密',
+      value: st.encryptedCount > 0 ? `DPAPI 已保护 (${st.encryptedCount}项)` : 'DPAPI 已启用',
+      tone: 'ok',
+      detail: 'Windows CurrentUser DPAPI 保险箱已启用，凭据密文绑定当前 Windows 账户',
+    };
+  }
+  return {
+    id: 'dpapi',
+    label: '凭据加密',
+    value: st.totalSensitiveFields > 0 ? `明文 (${st.totalSensitiveFields}项)` : '未启用',
+    tone: 'dim',
+    detail: '可在控制台「访问与安全」一键开启 Windows DPAPI 凭据加密',
+  };
+}
+
 function readModuleModels({ chatBrain = null } = {}) {
   const cfg = readJsonSafe(path.join(DATA_DIR, 'config.json')) || {};
   const mind = cfg.mind || {};
+  const dpapiItem = buildDpapiStatusItem(cfg);
   const embedItem = mind.vectorEnabled === true
     ? { id: 'embed', label: '向量嵌入', value: `Ollama · ${mind.embedModel || 'bge-m3'}`, tone: 'ok', detail: `${mind.ollamaHost || 'http://127.0.0.1:11434'} (${mind.embedModel || 'bge-m3'})` }
     : { id: 'embed', label: '向量嵌入', value: '已关闭 (BM25)', tone: 'dim', detail: '使用 SQLite 关键词 + BM25 检索（可选安装 Ollama 开启向量增强）' };
@@ -835,6 +888,7 @@ function readModuleModels({ chatBrain = null } = {}) {
         chatSlot('privateEnabled', '私聊大脑'),
         chatSlot('groupEnabled', '群聊大脑'),
         { id: 'memoryMind', label: '记忆 / 心智', value: cliOn ? cliModel : (oaiOn ? oaiModel : dshModel), tone: 'ok', detail: cliOn ? `独立通道 (${cliModel})` : (oaiOn ? `通用 API 直连 (${oaiModel})` : `DSH 后台提炼与日记（${dshFull}）`) },
+        dpapiItem,
         embedItem
       ]
     };
@@ -908,6 +962,7 @@ function readModuleModels({ chatBrain = null } = {}) {
       chatSlot('groupEnabled', '群聊大脑'),
       { id: 'memoryMind', label: '记忆 / 心智', value: cliModel, tone: 'ok', detail: `后台提炼与日记统一走 Antigravity CLI (${cliModel})` },
       { id: 'pcControl', label: 'QQ 控电脑', value: pcOn ? `私聊已授权` : '未开启', tone: pcOn ? 'ok' : 'dim', detail: pcOn ? `仅锁定 private:${cfg.ownerQQ} 可控制电脑` : '所有对话锁死在沙箱内（可在控制台开启）' },
+      dpapiItem,
       embedItem
     ]
   };
@@ -919,16 +974,17 @@ function readGameSessionState() {
 
 function callBridgeControl(action, tok) {
   return new Promise((resolve, reject) => {
+    const bridgePort = readBridgeConsolePort();
     const payload = JSON.stringify({ action });
     const req = http.request({
       host: '127.0.0.1',
-      port: 3100,
+      port: bridgePort,
       path: `/api/games/pokemon/control${tok ? `?token=${encodeURIComponent(tok)}` : ''}`,
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'content-length': Buffer.byteLength(payload),
-        origin: 'http://127.0.0.1:3100'
+        origin: `http://127.0.0.1:${bridgePort}`
       },
       timeout: 5000
     }, (up) => {
@@ -954,7 +1010,9 @@ async function state() {
   const sleepIds = readSleepIds();
   const gameSess = readGameSessionState();
   const currentCfg = isDsh ? (readJsonSafe(path.join(DATA_DIR, 'config.json')) || {}) : null;
-  const checks = await Promise.all(SERVICES.map(async (s) => {
+  const curServices = getServicesList();
+  const bridgePort = readBridgeConsolePort();
+  const checks = await Promise.all(curServices.map(async (s) => {
     const pids = pidsFor(s, rows);
     // 有端口的探端口；没端口的（桌宠）看进程在不在
     const live = s.port ? await probe(s.port) : pids.length > 0;
@@ -981,7 +1039,7 @@ async function state() {
   let consoleTok = '';
   try {
     consoleTok = fs.readFileSync(path.join(DATA_DIR, 'state', 'console-token'), 'utf8').trim();
-    if (consoleTok) consoleUrl = `http://127.0.0.1:3100/?token=${encodeURIComponent(consoleTok)}`;
+    if (consoleTok) consoleUrl = `http://127.0.0.1:${bridgePort}/?token=${encodeURIComponent(consoleTok)}`;
   } catch {}
   const statusJson = await fetchBridgeStatus(consoleTok);
   const chatBrain = statusJson?.chatBrain || null;
@@ -1257,9 +1315,10 @@ function proxyToBridge(req, res, targetPath) {
     res.end(JSON.stringify({ ok: false, error: '非法的代理路径' }));
     return;
   }
-  const headers = { ...req.headers, host: '127.0.0.1:3100' };
+  const bridgePort = readBridgeConsolePort();
+  const headers = { ...req.headers, host: `127.0.0.1:${bridgePort}` };
   delete headers.origin;
-  const opts = { host: '127.0.0.1', port: 3100, path: safePath, method: req.method, headers };
+  const opts = { host: '127.0.0.1', port: bridgePort, path: safePath, method: req.method, headers };
   const upstream = http.request(opts, (up) => {
     // 桥接给控制台加了 X-Frame-Options: DENY（防点击劫持），浏览器会拒绝把它嵌进 iframe，
     // 表现就是"控制台看不到"、中间一个红色禁止图标。这里是同源（3199）代理，
@@ -1276,7 +1335,7 @@ function proxyToBridge(req, res, targetPath) {
   });
   upstream.on('error', () => {
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('桥接没在跑（3100 连不上）');
+    res.end(`桥接没在跑（${bridgePort} 连不上）`);
   });
   req.pipe(upstream);
 }
@@ -1387,15 +1446,16 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && p === '/client/api/antigravity-cli/quota') {
     try {
-      if (!(await probe(3100))) {
+      const bridgePort = readBridgeConsolePort();
+      if (!(await probe(bridgePort))) {
         const iso = await getIsolationStatus();
         sendJson(res, 200, {
           ok: false,
           bridgeDown: true,
           isolation: iso,
           error: iso.taskExists
-            ? `TealBridge 主进程（3100）当前未运行；账户已隔离托管于 ${iso.taskUser}，请先启动主进程后再查询。`
-            : 'TealBridge 主进程（3100）当前未运行，请先启动主进程后再查询。'
+            ? `TealBridge 主进程（${bridgePort}）当前未运行；账户已隔离托管于 ${iso.taskUser}，请先启动主进程后再查询。`
+            : `TealBridge 主进程（${bridgePort}）当前未运行，请先启动主进程后再查询。`
         });
         return;
       }
@@ -1404,7 +1464,7 @@ const server = http.createServer(async (req, res) => {
       const refresh = url.searchParams.get('refresh') === '1' ? '?refresh=1' : '';
       const data = await fetchBridgeJson(`/api/antigravity-cli/quota${refresh}`, consoleTok, 42000);
       if (!data) {
-        sendJson(res, 200, { ok: false, error: '向 TealBridge 主进程（3100）查询配额超时或无响应，请稍后重试' });
+        sendJson(res, 200, { ok: false, error: `向 TealBridge 主进程（${bridgePort}）查询配额超时或无响应，请稍后重试` });
         return;
       }
       sendJson(res, 200, data);
@@ -1526,8 +1586,9 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { ok: false, error: 'action 必须是 start 或 stop' });
         return;
       }
-      if (!(await probe(3100))) {
-        sendJson(res, 409, { ok: false, error: 'TealBridge 主进程（3100）未运行，请先启动主进程' });
+      const bridgePort = readBridgeConsolePort();
+      if (!(await probe(bridgePort))) {
+        sendJson(res, 409, { ok: false, error: `TealBridge 主进程（${bridgePort}）未运行，请先启动主进程` });
         return;
       }
       let tok = '';
@@ -1618,7 +1679,7 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     const id = String(body.id || '');
     const action = String(body.action || '');
-    const svc = SERVICES.find((s) => s.id === id);
+    const svc = getServicesList().find((s) => s.id === id);
     if (!svc) { sendJson(res, 404, { ok: false, error: '没有这个服务' }); return; }
     if (!['start', 'stop', 'restart'].includes(action)) { sendJson(res, 400, { ok: false, error: '动作只能是 start/stop/restart' }); return; }
     // 同一个服务一次只处理一个动作：以前连点两下会起两份（生图双开就是这么来的）
@@ -1694,17 +1755,18 @@ const server = http.createServer(async (req, res) => {
     try {
       // 全部标记为「手动关」：否则看护 40 秒后会把它们一个个拉回来，
       // 与界面确认弹窗「都会关」的承诺矛盾（2026-11-09 体检修）。
-      for (const s of SERVICES) {
+      const curServices = getServicesList();
+      for (const s of curServices) {
         suppressed.add(s.id);
         downStreak.delete(s.id);
         clearSleepId(s.id);
       }
-      await stopService(SERVICES.find((s) => s.id === 'bridge'));
+      await stopService(curServices.find((s) => s.id === 'bridge'));
       const stopAllPs1 = path.join(BRIDGE, 'scripts', 'stop-all.ps1');
       if (fs.existsSync(stopAllPs1)) {
         spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stopAllPs1], { cwd: BRIDGE, stdio: 'ignore', windowsHide: true }).unref();
       } else {
-        for (const s of SERVICES) {
+        for (const s of curServices) {
           if (s.id === 'bridge' || s.kind === 'game') continue;
           try { await stopService(s); } catch {}
         }
@@ -1780,24 +1842,38 @@ const server = http.createServer(async (req, res) => {
         expectedSha256: String(upd.expectedSha256 || '').trim(),
         allowedHosts: Array.isArray(upd.allowedHosts) ? upd.allowedHosts : [],
         proxyUrl: String(savedUiProxy || upd.proxyUrl || cfg.antigravityCli?.proxyUrl || '').trim(),
+        deferBackupCleanup: true,
         verifyStatic: async (installedBridgeDir) => {
+          const monoRoot = path.resolve(installedBridgeDir, '..', '..');
           const checkTargets = [
             path.join(installedBridgeDir, 'src', 'bridge.js'),
-            path.join(installedBridgeDir, '..', '..', 'packages', 'core', 'bridge', 'src', 'bridge-core.js'),
-            path.join(installedBridgeDir, '..', '..', 'packages', 'core', 'client', 'server-core.mjs'),
+            path.join(monoRoot, 'pure-agy', 'bridge', 'src', 'bridge.js'),
+            path.join(monoRoot, 'pure-dsh', 'bridge', 'src', 'bridge.js'),
+            path.join(monoRoot, 'pure-agy', 'client', 'server.mjs'),
+            path.join(monoRoot, 'pure-dsh', 'client', 'server.mjs'),
+            path.join(monoRoot, 'packages', 'core', 'bridge', 'src', 'bridge-core.js'),
+            path.join(monoRoot, 'packages', 'core', 'client', 'server-core.mjs'),
             path.join(HERE, 'server.mjs'),
           ];
+          const seen = new Set();
           for (const f of checkTargets) {
-            if (fs.existsSync(f)) {
-              const chk = spawnSync(process.execPath, ['--check', f], { encoding: 'utf8', windowsHide: true });
-              if (chk.status !== 0) {
-                throw new Error(`更新后语法校验失败 (${path.basename(f)}): ${(chk.stderr || chk.stdout || '').slice(0, 200)}`);
-              }
+            const abs = path.resolve(f);
+            if (seen.has(abs) || !fs.existsSync(abs)) continue;
+            seen.add(abs);
+            const chk = spawnSync(process.execPath, ['--check', abs], { encoding: 'utf8', windowsHide: true });
+            if (chk.status !== 0) {
+              throw new Error(`更新后语法校验失败 (${path.basename(abs)}): ${(chk.stderr || chk.stdout || '').slice(0, 200)}`);
+            }
+          }
+          if (fs.existsSync(path.join(monoRoot, 'packages', 'core'))) {
+            const graphRes = verifyModuleImportGraph(monoRoot);
+            if (!graphRes.ok) {
+              throw new Error(`更新后双端模块依赖校验失败: ${graphRes.detail}`);
             }
           }
         },
         verifyInstalled: async () => {
-          // 在删掉旧版备份之前完成重启与自定义端口健康探活；失败时停掉残余进程并抛出，触发 performOnlineUpdate 自动回滚
+          // 在确认更新事务前完成重启与自定义端口健康探活；失败时停掉残余进程并抛出，触发 performOnlineUpdate 自动回滚
           if (wasBridgeUp) {
             const nextPort = readBridgeConsolePort();
             try {
@@ -1818,13 +1894,24 @@ const server = http.createServer(async (req, res) => {
           }
         },
       });
+      // 跨进程持久化更新事务与备份目录：直到新版客户端真实监听成功后再清备份；若新客户端崩溃则由重启守卫自动回滚
+      if (resUpd?.rollbackTransaction) {
+        try {
+          fs.mkdirSync(path.dirname(PENDING_CLIENT_UPDATE_FILE), { recursive: true });
+          fs.writeFileSync(PENDING_CLIENT_UPDATE_FILE, JSON.stringify({
+            ...resUpd.rollbackTransaction,
+            wasBridgeUp,
+          }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+        } catch {}
+      }
       updateSucceeded = true;
       lastUpdateCheckAt = 0;
       updateState.hasUpdate = false;
       updateState.local = getLocalVersionInfo(BRIDGE);
       updateState.error = '';
-      updateState.message = '升级成功';
-      sendJson(res, 200, { ...resUpd, restartedBridge: wasBridgeUp, restartError: '', clientRestarting: true });
+      updateState.message = '更新已写入，正在重启客户端完成最终健康验收';
+      const { rollbackTransaction: _omitTx, ...safeResUpd } = resUpd || {};
+      sendJson(res, 200, { ...safeResUpd, restartedBridge: wasBridgeUp, restartError: '', clientRestarting: true, backupPendingVerification: Boolean(resUpd?.rollbackTransaction) });
       setTimeout(() => {
         try { server.closeAllConnections?.(); } catch {}
         try { server.close(); } catch {}
@@ -1832,33 +1919,58 @@ const server = http.createServer(async (req, res) => {
         try { fs.mkdirSync(logsDir, { recursive: true }); } catch {}
         const waiterScript = [
           "const fs = require('node:fs'), path = require('node:path'), net = require('node:net'), { spawn } = require('node:child_process');",
-          'const dir = process.argv[1], port = Number(process.argv[2] || 3199);',
+          'const dir = process.argv[1], port = Number(process.argv[2] || 3199), txFile = process.argv[3] || "";',
           "const openLog = (name) => { try { return fs.openSync(path.join(dir, 'logs', name), 'a'); } catch { return 'ignore'; } };",
-          'const launch = () => {',
+          'const appendErr = (msg) => { try { fs.appendFileSync(path.join(dir, "logs", "client.err.log"), `[update-guard] ${new Date().toISOString()} ${msg}\\n`, "utf8"); } catch {} };',
+          'const checkPort = () => new Promise((resolve) => {',
+          '  const s = net.connect({ host: "127.0.0.1", port });',
+          '  let done = false;',
+          '  const fin = (up) => { if (done) return; done = true; try { s.destroy(); } catch {} resolve(up); };',
+          '  s.setTimeout(200); s.once("connect", () => fin(true)); s.once("timeout", () => fin(false)); s.once("error", () => fin(false));',
+          '});',
+          'const spawnServer = () => {',
           "  const child = spawn(process.execPath, ['server.mjs'], {",
           "    cwd: dir, detached: true, windowsHide: true, stdio: ['ignore', openLog('client.out.log'), openLog('client.err.log')],",
           '  });',
           '  child.unref();',
+          '  return child;',
+          '};',
+          'const rollbackFromTx = () => {',
+          '  if (!txFile || !fs.existsSync(txFile)) return false;',
+          '  try {',
+          '    const tx = JSON.parse(fs.readFileSync(txFile, "utf8"));',
+          '    for (const rec of (tx.records || [])) {',
+          '      if (!rec.existedBefore) { if (fs.existsSync(rec.targetPath)) fs.rmSync(rec.targetPath, { recursive: true, force: true }); }',
+          '      else if (fs.existsSync(rec.bakDst)) { fs.cpSync(rec.bakDst, rec.targetPath, { recursive: true, force: true }); }',
+          '    }',
+          '    try { fs.rmSync(txFile, { force: true }); } catch {}',
+          '    appendErr("新版客户端启动未通过健康探测，已依据持久化事务自动回滚旧版代码");',
+          '    return true;',
+          '  } catch (e) { appendErr("自动回滚异常: " + (e && e.message || e)); return false; }',
+          '};',
+          'const run = async () => {',
+          '  for (let i = 0; i < 25; i += 1) { if (!(await checkPort())) break; await new Promise((r) => setTimeout(r, 180)); }',
+          '  const child = spawnServer();',
+          '  let exitedEarly = false;',
+          '  child.once("exit", (code) => { if (code !== 0) exitedEarly = true; });',
+          '  let healthy = false;',
+          '  for (let i = 0; i < 40; i += 1) {',
+          '    await new Promise((r) => setTimeout(r, 250));',
+          '    if (await checkPort()) { healthy = true; break; }',
+          '    if (exitedEarly) break;',
+          '  }',
+          '  if (!healthy) {',
+          '    try { process.kill(child.pid); } catch {}',
+          '    if (rollbackFromTx()) {',
+          '      await new Promise((r) => setTimeout(r, 300));',
+          '      spawnServer();',
+          '    }',
+          '  }',
           '  process.exit(0);',
           '};',
-          'let tries = 0;',
-          'const waitFree = () => {',
-          '  const s = net.connect({ host: "127.0.0.1", port });',
-          '  let done = false;',
-          '  const next = (free) => {',
-          '    if (done) return; done = true;',
-          '    try { s.destroy(); } catch {}',
-          '    if (free || ++tries >= 25) return launch();',
-          '    setTimeout(waitFree, 180);',
-          '  };',
-          '  s.setTimeout(150);',
-          '  s.once("connect", () => next(false));',
-          '  s.once("timeout", () => next(false));',
-          '  s.once("error", () => next(true));',
-          '};',
-          'setTimeout(waitFree, 180);',
+          'setTimeout(() => { run().catch(() => process.exit(1)); }, 180);',
         ].join('\n');
-        const waiter = spawn(process.execPath, ['-e', waiterScript, HERE, String(PORT)], {
+        const waiter = spawn(process.execPath, ['-e', waiterScript, HERE, String(PORT), PENDING_CLIENT_UPDATE_FILE], {
           cwd: HERE, detached: true, windowsHide: true, stdio: 'ignore',
         });
         waiter.unref();
@@ -1907,6 +2019,15 @@ server.listen(PORT, '127.0.0.1', () => {
   try {
     fs.mkdirSync(path.join(HERE, 'logs'), { recursive: true });
     fs.writeFileSync(path.join(HERE, 'logs', '.client-pid'), String(process.pid), 'utf8');
+  } catch {}
+  // 若存在上次自更新留下的跨进程事务，待新版客户端真实监听成功后再正式提交并清理旧备份
+  try {
+    if (fs.existsSync(PENDING_CLIENT_UPDATE_FILE)) {
+      const tx = JSON.parse(fs.readFileSync(PENDING_CLIENT_UPDATE_FILE, 'utf8'));
+      finalizeDeferredBackupCleanup(tx);
+      fs.rmSync(PENDING_CLIENT_UPDATE_FILE, { force: true });
+      console.log(`[TealBridge 客户端] 已确认新版客户端启动健康，已清理更新回滚备份（v${tx?.version || '?'}）`);
+    }
   } catch {}
   console.log(`[TealBridge 客户端] 控制服务已启动：http://127.0.0.1:${PORT}`);
   setTimeout(() => { runAutoStart().catch(() => {}); }, 800);

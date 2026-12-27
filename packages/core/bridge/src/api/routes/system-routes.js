@@ -1,7 +1,13 @@
 // src/api/routes/system-routes.js
 // 系统状态、模式、角色、风格档案、白名单、DSH 模型与房间控制路由
 import { readHoldMarker, writeHoldMarker, clearHoldMarker } from '../../ops/instance-lock.js';
-import { buildRedactedDiagnosticsZip, sanitizeActivityLogForDiag, sanitizeBridgeLogForDiag } from '../../ops/diagnostics-zip.js';
+import {
+  buildRedactedDiagnosticsZip,
+  classifyDiagnosticError,
+  sanitizeActivityLogForDiag,
+  sanitizeBridgeLogForDiag,
+  sanitizeHealthSnapshotForDiag,
+} from '../../ops/diagnostics-zip.js';
 import { saveContractBaseline, validateRoleWithBaseline } from '../../role-card.js';
 import {
   getDpapiConfigStatus,
@@ -1893,6 +1899,12 @@ export function registerSystemRoutes(add, deps) {
             if (CONVERSATION_TOKENS && typeof CONVERSATION_TOKENS.values === 'function') {
               for (const tok of CONVERSATION_TOKENS.values()) extraSecrets.push(String(tok));
             }
+            const holdRaw = HOLD_FILE ? readHoldMarker(HOLD_FILE) : null;
+            const holdSafe = holdRaw ? {
+              active: Boolean(holdRaw.active ?? true),
+              at: holdRaw.at || holdRaw.updatedAt || null,
+              reasonCategory: classifyDiagnosticError(holdRaw.reason || ''),
+            } : null;
             const entries = [
               {
                 name: 'summary.txt',
@@ -1901,12 +1913,14 @@ export function registerSystemRoutes(add, deps) {
                   `生成时间: ${new Date().toISOString()}`,
                   `Node: ${process.version} | Platform: ${process.platform} | PID: ${process.pid}`,
                   `InstanceId: ${instanceIdentity?.instanceId || '-'}`,
-                  `HoldMarker: ${JSON.stringify(HOLD_FILE ? readHoldMarker(HOLD_FILE) : null)}`,
+                  `HoldMarker: ${JSON.stringify(holdSafe)}`,
                 ].join('\n'),
               },
-              { name: 'health.json', content: JSON.stringify(healthObj, null, 2) },
+              { name: 'health.json', content: JSON.stringify(sanitizeHealthSnapshotForDiag(healthObj), null, 2) },
               { name: 'ops-observability.json', content: JSON.stringify({
-                toolHealth: runtimeOps.toolHealth.snapshot(),
+                toolHealth: typeof runtimeOps.toolHealth.diagSnapshot === 'function'
+                  ? runtimeOps.toolHealth.diagSnapshot()
+                  : runtimeOps.toolHealth.snapshot(),
                 injectBill: runtimeOps.injectBill.summary(),
                 drain: runtimeOps.drainController.status(),
                 sendReceipts: sendReceiptGuard ? sendReceiptGuard.snapshot() : null,
@@ -1962,7 +1976,7 @@ export function registerSystemRoutes(add, deps) {
                 sendJson({ ok: true, action, encryptedCount: 0, paths: [], dpapiEnabled: true });
                 return;
               }
-              atomicWriteJson(cfgPath, res.config);
+              atomicWriteJson(cfgPath, res.config, { rawDpapiWrite: true });
               log(`[security][dpapi] 已加密 ${res.encryptedCount} 个敏感配置字段并持久化 dpapiEnabled 开关（已原子落盘，无明文备份残留）`);
               sendJson({ ok: true, action, encryptedCount: res.encryptedCount, paths: res.paths, dpapiEnabled: true });
             } else {
@@ -1971,7 +1985,7 @@ export function registerSystemRoutes(add, deps) {
                 sendJson({ ok: true, action, decryptedCount: 0, dpapiEnabled: false });
                 return;
               }
-              atomicWriteJson(cfgPath, res.config);
+              atomicWriteJson(cfgPath, res.config, { rawDpapiWrite: true });
               log(`[security][dpapi] 已还原 ${res.decryptedCount} 个 DPAPI 配置字段为明文并关闭 dpapiEnabled 开关`);
               sendJson({ ok: true, action, decryptedCount: res.decryptedCount, dpapiEnabled: false });
             }

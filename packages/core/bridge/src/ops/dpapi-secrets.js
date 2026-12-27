@@ -53,7 +53,8 @@ export function scanSensitiveConfigFields(obj, prefix = '') {
       const nextPath = curPath ? `${curPath}.${k}` : k;
       if (typeof v === 'string') {
         const trimmed = v.trim();
-        if (isDpapiCiphertext(trimmed) || (trimmed.length >= 4 && isSensitiveConfigKey(k, nextPath))) {
+        // 所有非空敏感字段统一进入加密判断与统计（不设最小长度门槛，避免 1~3 字符短凭据明文落盘；仅排除纯星号占位符）
+        if (isDpapiCiphertext(trimmed) || (trimmed.length >= 1 && !/^\*+$/.test(trimmed) && isSensitiveConfigKey(k, nextPath))) {
           found.push({
             path: nextPath,
             parent: node,
@@ -422,4 +423,18 @@ export function writeConfigPreservingDpapi(configPath, patchFn) {
   writeFileAtomicSync(configPath, hadBom ? `\uFEFF${serialized}` : serialized);
   invalidateDecryptedConfigCache(configPath);
   return { config: diskNext, patchResult, hadAnyDpapi };
+}
+
+/**
+ * 保护性整份 config.json 写入入口（为所有旧路由提供 DPAPI 兜底）：
+ * - 统一复用 writeConfigPreservingDpapi 的 Fail-Closed 跨账户校验与自动加密/原密文保留逻辑；
+ * - 绝不把运行期解密态明文覆写回磁盘，也不允许在其他 Windows 账户解不开原密文时静默清空配置。
+ */
+export function writeConfigObjectPreservingDpapi(configPath, nextObj) {
+  return writeConfigPreservingDpapi(configPath, (diskNext) => {
+    for (const k of Object.keys(diskNext)) delete diskNext[k];
+    if (nextObj && typeof nextObj === 'object' && !Array.isArray(nextObj)) {
+      Object.assign(diskNext, JSON.parse(JSON.stringify(nextObj)));
+    }
+  });
 }

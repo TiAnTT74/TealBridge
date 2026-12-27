@@ -268,12 +268,12 @@ export const REQUIRED_V2_MONOREPO_CORE_FILES = [
   'pure-dsh/client/server.mjs',
 ];
 
-function parseSemverParts(v) {
+export function parseSemverParts(v) {
   const m = String(v || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-function compareSemver(a, b) {
+export function compareSemver(a, b) {
   const pa = parseSemverParts(a);
   const pb = parseSemverParts(b);
   if (!pa || !pb) return 0;
@@ -283,8 +283,244 @@ function compareSemver(a, b) {
   return 0;
 }
 
-/** 整仓模式校验升级包身份、防降级与 V2 核心文件全集完整性 */
-export function verifyMonorepoUpgradePackage({ packageDir, targetDir = '', manifest = null } = {}) {
+function stripJsCommentsPreserveStrings(source) {
+  const s = String(source || '');
+  let out = '';
+  let i = 0;
+  let state = 'code'; // code | single | double | template | line_comment | block_comment
+  while (i < s.length) {
+    const ch = s[i];
+    const next = s[i + 1];
+    if (state === 'code') {
+      if (ch === '/' && next === '/') { state = 'line_comment'; i += 2; continue; }
+      if (ch === '/' && next === '*') { state = 'block_comment'; i += 2; continue; }
+      if (ch === "'") { state = 'single'; out += ch; i += 1; continue; }
+      if (ch === '"') { state = 'double'; out += ch; i += 1; continue; }
+      if (ch === '`') { state = 'template'; out += ch; i += 1; continue; }
+      out += ch;
+      i += 1;
+    } else if (state === 'line_comment') {
+      if (ch === '\n') { state = 'code'; out += '\n'; }
+      i += 1;
+    } else if (state === 'block_comment') {
+      if (ch === '*' && next === '/') { state = 'code'; out += ' '; i += 2; }
+      else { if (ch === '\n') out += '\n'; i += 1; }
+    } else if (state === 'single' || state === 'double' || state === 'template') {
+      out += ch;
+      if (ch === '\\' && i + 1 < s.length) { out += next; i += 2; continue; }
+      if ((state === 'single' && ch === "'") || (state === 'double' && ch === '"') || (state === 'template' && ch === '`')) {
+        state = 'code';
+      }
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function parseNamedList(rawBlock) {
+  const items = [];
+  for (const part of String(rawBlock || '').split(',')) {
+    const cleaned = part.trim();
+    if (!cleaned) continue;
+    const m = /^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/.exec(cleaned);
+    if (m) items.push({ imported: m[1], exported: m[2] });
+    else if (/^[A-Za-z_$][\w$]*$/.test(cleaned)) items.push({ imported: cleaned, exported: cleaned });
+  }
+  return items;
+}
+
+function parseModuleImportsAndExports(filePath) {
+  const raw = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+  const code = stripJsCommentsPreserveStrings(raw);
+  const imports = []; // { spec, named: string[], needDefault: boolean }
+  const reExports = []; // { spec, named: [{imported, exported}] | null, star: boolean, starAs: string }
+  const localExports = new Set();
+
+  // 1) 静态 import 语句（支持多行花括号、默认+命名、命名空间、副作用导入）
+  const importRe = /(?:^|[;\n])\s*import\s+(?:(?<clause>[\s\S]*?)\s+from\s+)?['"](?<spec>[^'"]+)['"]/g;
+  for (const m of code.matchAll(importRe)) {
+    const spec = m.groups?.spec || '';
+    if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+    const clause = String(m.groups?.clause || '').trim();
+    const named = [];
+    let needDefault = false;
+    if (clause) {
+      const braceMatch = /\{([\s\S]*?)\}/.exec(clause);
+      if (braceMatch) {
+        for (const it of parseNamedList(braceMatch[1])) named.push(it.imported);
+      }
+      const head = clause.replace(/\{[\s\S]*?\}/g, '').replace(/,\s*$/, '').trim();
+      if (head && !head.startsWith('*')) {
+        needDefault = true;
+      }
+    }
+    imports.push({ spec, named, needDefault });
+  }
+
+  // 2) export { ... } from '...' / export * from '...' / export * as ns from '...'
+  const reExportNamedRe = /(?:^|[;\n])\s*export\s*\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(reExportNamedRe)) {
+    const list = parseNamedList(m[1]);
+    const spec = m[2];
+    for (const it of list) localExports.add(it.exported);
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      reExports.push({ spec, named: list, star: false, starAs: '' });
+    }
+  }
+  const reExportStarAsRe = /(?:^|[;\n])\s*export\s*\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s*['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(reExportStarAsRe)) {
+    localExports.add(m[1]);
+    if (m[2].startsWith('./') || m[2].startsWith('../')) {
+      reExports.push({ spec: m[2], named: null, star: false, starAs: m[1] });
+    }
+  }
+  const reExportStarRe = /(?:^|[;\n])\s*export\s*\*\s+from\s*['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(reExportStarRe)) {
+    if (m[1].startsWith('./') || m[1].startsWith('../')) {
+      reExports.push({ spec: m[1], named: null, star: true, starAs: '' });
+    }
+  }
+
+  // 3) 本地声明导出
+  if (/(?:^|[;\n])\s*export\s+default\b/.test(code)) localExports.add('default');
+  for (const m of code.matchAll(/(?:^|[;\n])\s*export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/g)) {
+    localExports.add(m[1]);
+  }
+  for (const m of code.matchAll(/(?:^|[;\n])\s*export\s+class\s+([A-Za-z_$][\w$]*)/g)) {
+    localExports.add(m[1]);
+  }
+  for (const m of code.matchAll(/(?:^|[;\n])\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) {
+    localExports.add(m[1]);
+  }
+  for (const m of code.matchAll(/(?:^|[;\n])\s*export\s+(?:const|let|var)\s*\{([\s\S]*?)\}\s*=/g)) {
+    for (const part of m[1].split(',')) {
+      const cleaned = part.split('=')[0].trim();
+      const colonIdx = cleaned.lastIndexOf(':');
+      const id = (colonIdx >= 0 ? cleaned.slice(colonIdx + 1) : cleaned).trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(id)) localExports.add(id);
+    }
+  }
+  for (const m of code.matchAll(/(?:^|[;\n])\s*export\s*\{([\s\S]*?)\}(?!\s*from\b)/g)) {
+    for (const it of parseNamedList(m[1])) localExports.add(it.exported);
+  }
+
+  return { imports, reExports, localExports };
+}
+
+/**
+ * 静态全量 ESM 依赖图与命名导出链接校验器（纯 Node 零依赖）：
+ * 从指定入口集合递归解析全部本地相对模块依赖，核对文件存在性与每一个命名导出，
+ * 防止残缺升级包、旧文件残留或跨端混装造成“校验通过却启动失败”。
+ */
+export function verifyModuleImportGraph(rootDir, entryRelPaths = null) {
+  const absRoot = path.resolve(rootDir);
+  const defaultEntries = fs.existsSync(path.join(absRoot, 'packages', 'core'))
+    ? [
+        'pure-agy/bridge/src/bridge.js',
+        'pure-dsh/bridge/src/bridge.js',
+        'pure-agy/client/server.mjs',
+        'pure-dsh/client/server.mjs',
+      ]
+    : ['src/bridge.js'];
+  const entries = (Array.isArray(entryRelPaths) && entryRelPaths.length > 0 ? entryRelPaths : defaultEntries)
+    .map((p) => normalizeRelPath(p));
+
+  const parsedCache = new Map();
+  const exportCache = new Map();
+  const errors = [];
+  const visited = new Set();
+  let checkedEdges = 0;
+
+  const getParsed = (absFile) => {
+    if (!parsedCache.has(absFile)) {
+      parsedCache.set(absFile, parseModuleImportsAndExports(absFile));
+    }
+    return parsedCache.get(absFile);
+  };
+
+  const resolveExports = (absFile, stack = new Set()) => {
+    if (exportCache.has(absFile)) return exportCache.get(absFile);
+    if (stack.has(absFile)) return new Set();
+    stack.add(absFile);
+    const { localExports, reExports } = getParsed(absFile);
+    const all = new Set(localExports);
+    for (const re of reExports) {
+      if (!re.star) continue;
+      const target = path.resolve(path.dirname(absFile), re.spec);
+      if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+        for (const name of resolveExports(target, stack)) {
+          if (name !== 'default') all.add(name);
+        }
+      }
+    }
+    stack.delete(absFile);
+    exportCache.set(absFile, all);
+    return all;
+  };
+
+  const walkModule = (absFile) => {
+    if (visited.has(absFile)) return;
+    visited.add(absFile);
+    const relFrom = path.relative(absRoot, absFile).replace(/\\/g, '/');
+    if (!fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) {
+      errors.push(`缺失入口或模块文件: ${relFrom}`);
+      return;
+    }
+    let parsed;
+    try {
+      parsed = getParsed(absFile);
+    } catch (e) {
+      errors.push(`读取模块失败 (${relFrom}): ${e?.message || e}`);
+      return;
+    }
+    const checkLink = (spec, namedList = [], needDefault = false) => {
+      checkedEdges += 1;
+      const target = path.resolve(path.dirname(absFile), spec);
+      const relTo = path.relative(absRoot, target).replace(/\\/g, '/');
+      if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+        errors.push(`缺失依赖模块: ${relFrom} -> ${spec} (${relTo})`);
+        return;
+      }
+      if (/\.(?:m?js|cjs)$/i.test(target)) {
+        const exportsSet = resolveExports(target);
+        if (needDefault && !exportsSet.has('default')) {
+          errors.push(`缺失默认导出 default: ${relFrom} -> ${relTo}`);
+        }
+        for (const name of namedList) {
+          if (!exportsSet.has(name)) {
+            errors.push(`缺失命名导出 '${name}': ${relFrom} -> ${relTo}`);
+          }
+        }
+        walkModule(target);
+      }
+    };
+    for (const imp of parsed.imports) {
+      checkLink(imp.spec, imp.named, imp.needDefault);
+    }
+    for (const re of parsed.reExports) {
+      checkLink(re.spec, Array.isArray(re.named) ? re.named.map((x) => x.imported) : [], false);
+    }
+  };
+
+  for (const rel of entries) {
+    walkModule(path.join(absRoot, rel));
+  }
+
+  if (errors.length > 0) {
+    return {
+      ok: false,
+      reason: 'module_graph_invalid',
+      checkedFiles: visited.size,
+      checkedEdges,
+      errors,
+      detail: errors.slice(0, 6).join('; '),
+    };
+  }
+  return { ok: true, checkedFiles: visited.size, checkedEdges, errors: [] };
+}
+
+/** 整仓模式校验升级包身份、防降级、V2 核心文件全集与全量 ESM 模块依赖图完整性 */
+export function verifyMonorepoUpgradePackage({ packageDir, targetDir = '', manifest = null, skipModuleGraph = false } = {}) {
   const absPkg = path.resolve(packageDir);
   const pkgJson = readPkgJsonSafe(absPkg);
   if (!pkgJson || String(pkgJson.name || '').toLowerCase() !== 'tealbridge') {
@@ -310,6 +546,12 @@ export function verifyMonorepoUpgradePackage({ packageDir, targetDir = '', manif
   });
   if (missing.length > 0) {
     return { ok: false, reason: 'missing_required_v2_core_files', detail: missing.join(', ') };
+  }
+  if (!skipModuleGraph) {
+    const graphRes = verifyModuleImportGraph(absPkg);
+    if (!graphRes.ok) {
+      return graphRes;
+    }
   }
   return { ok: true, version: pkgVer };
 }
@@ -403,6 +645,7 @@ export function rollbackUpgrade({ targetDir, backupDir, allowTargetMismatch = fa
     ...journal.overwritten,
     ...(Array.isArray(journal.removedObsolete) ? journal.removedObsolete : []),
   ];
+  const backupHashes = (journal.backupHashes && typeof journal.backupHashes === 'object') ? journal.backupHashes : null;
 
   for (const rel of restoreList) {
     try {
@@ -414,7 +657,22 @@ export function rollbackUpgrade({ targetDir, backupDir, allowTargetMismatch = fa
         errors.push(`备份文件缺失：${norm}`);
         continue;
       }
+      const expectedSha = backupHashes ? String(backupHashes[norm] || '').toLowerCase() : '';
+      if (expectedSha) {
+        const bakSha = computeFileSha256(bakFile);
+        if (bakSha !== expectedSha) {
+          errors.push(`备份文件校验损坏（SHA-256 不一致）：${norm}`);
+          continue;
+        }
+      }
       copyFileAtomic(bakFile, dstFile);
+      if (expectedSha) {
+        const dstSha = computeFileSha256(dstFile);
+        if (dstSha !== expectedSha) {
+          errors.push(`恢复后目标文件校验不一致（SHA-256 不一致）：${norm}`);
+          continue;
+        }
+      }
       restored.push(norm);
     } catch (e) {
       errors.push(`恢复 ${rel} 失败：${e?.message || e}`);
@@ -547,13 +805,16 @@ export async function applyLosslessUpgrade({
   const overwritten = [];
   const added = [];
   const removedObsolete = [];
+  const backupHashes = {};
   for (const item of check.manifest.files) {
     const norm = normalizeRelPath(item.path);
     const dstFile = assertPathWithinRootNoSymlink(absTarget, norm);
     if (fs.existsSync(dstFile)) {
       const bakFile = path.join(absBackup, 'files', norm);
       fs.mkdirSync(path.dirname(bakFile), { recursive: true });
+      const origSha = computeFileSha256(dstFile);
       fs.copyFileSync(dstFile, bakFile);
+      backupHashes[norm] = origSha;
       overwritten.push(norm);
     } else {
       added.push(norm);
@@ -563,7 +824,9 @@ export async function applyLosslessUpgrade({
     const dstFile = assertPathWithinRootNoSymlink(absTarget, normObs);
     const bakFile = path.join(absBackup, 'files', normObs);
     fs.mkdirSync(path.dirname(bakFile), { recursive: true });
+    const origSha = computeFileSha256(dstFile);
     fs.copyFileSync(dstFile, bakFile);
+    backupHashes[normObs] = origSha;
     removedObsolete.push(normObs);
   }
 
@@ -575,6 +838,7 @@ export async function applyLosslessUpgrade({
     overwritten,
     added,
     removedObsolete,
+    backupHashes,
   };
   fs.writeFileSync(path.join(absBackup, 'rollback-journal.json'), JSON.stringify(journal, null, 2), 'utf8');
 
@@ -588,6 +852,12 @@ export async function applyLosslessUpgrade({
     for (const normObs of removedObsolete) {
       const dstFile = assertPathWithinRootNoSymlink(absTarget, normObs);
       if (fs.existsSync(dstFile)) fs.unlinkSync(dstFile);
+    }
+    if (!skipLayoutCheck && (tgtIsMonorepo || isMonorepoPkg)) {
+      const postGraph = verifyModuleImportGraph(absTarget);
+      if (!postGraph.ok) {
+        throw new Error(`升级后模块依赖链接校验失败：${postGraph.detail}`);
+      }
     }
     if (typeof postCheck === 'function') {
       const postRes = await postCheck({ targetDir: absTarget, manifest: check.manifest, backupDir: absBackup });

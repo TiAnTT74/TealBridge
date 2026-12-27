@@ -1453,11 +1453,11 @@ export class OneBotClient extends EventEmitter {
 /**
  * 在线测试任意候选 OneBot 配置（供控制台「测试连接」按钮使用，不影响当前运行实例）
  */
-export async function probeOneBotConnection(candidate = {}, currentBot = null) {
+export async function probeOneBotConnection(candidate = {}, currentBot = null, currentConfig = null) {
   const norm = normalizeOneBotConfig(candidate);
   const startedAt = Date.now();
 
-  // 若测试的是当前正在监听的反向 WS 模式，直接通过已连入的反向连接探测
+  // 若测试的是反向 WS 模式，先核对候选参数与当前已连入实例是否一致，严禁拿旧连接为未生效的新路径/Token 误报成功
   if (norm.mode === 'ws-reverse') {
     if (!currentBot || currentBot.mode !== 'ws-reverse' || !currentBot.isConnected) {
       return {
@@ -1465,6 +1465,33 @@ export async function probeOneBotConnection(candidate = {}, currentBot = null) {
         mode: 'ws-reverse',
         latencyMs: Date.now() - startedAt,
         hint: `当前反向 WebSocket 监听就绪（路径 ${norm.reversePath}），尚未检测到机器人连入。请先在机器人框架（NapCat / LLOneBot / Lagrange）中填写反向 WS 地址并启用。`,
+      };
+    }
+    const activeNorm = currentConfig
+      ? normalizeOneBotConfig(currentConfig)
+      : normalizeOneBotConfig({
+          mode: currentBot.mode,
+          reversePath: currentBot.reversePath,
+          accessToken: currentBot.accessToken,
+          tokenInQuery: currentBot.tokenInQuery,
+        });
+    const pathChanged = norm.reversePath !== activeNorm.reversePath;
+    const explicitClearToken = candidate?.clearAccessToken === true && Boolean(activeNorm.accessToken);
+    const tokenChanged = explicitClearToken || (Boolean(norm.accessToken) && norm.accessToken !== activeNorm.accessToken);
+    const queryChanged = candidate?.tokenInQuery !== undefined && Boolean(norm.tokenInQuery) !== Boolean(activeNorm.tokenInQuery);
+    if (pathChanged || tokenChanged || queryChanged) {
+      const diffs = [
+        pathChanged ? `监听路径（当前 ${activeNorm.reversePath} -> 候选 ${norm.reversePath}）` : '',
+        tokenChanged ? 'Access Token 已变更' : '',
+        queryChanged ? 'Query 传参开关已变更' : '',
+      ].filter(Boolean).join('、');
+      return {
+        ok: false,
+        mode: 'ws-reverse',
+        unverifiedCandidate: true,
+        currentConnected: true,
+        latencyMs: Date.now() - startedAt,
+        hint: `当前已有反向 WS 连接正常，但新配置尚未验证（变更项：${diffs}）。请先保存配置并同步修改协议端反向 WS 设置后再点测试。`,
       };
     }
     try {

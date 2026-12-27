@@ -1,6 +1,6 @@
 {
   "name": "tealbridge",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "description": "TealBridge (青桥) - Source-Available (PolyForm-Noncommercial-1.0.0) QQ AI Companion & Multi-Protocol Agent Bridge Monorepo",
@@ -23,9 +23,9 @@
     "start:dsh": "npm start --workspace=@tealbridge/pure-dsh",
     "setup:dsh": "npm run setup:dsh --workspace=@tealbridge/pure-dsh",
     "install:plugin": "npm run install:plugin --workspace=@tealbridge/pure-agy",
-    "update:agy": "npm run update --workspace=@tealbridge/pure-agy",
-    "update:check:agy": "npm run update:check --workspace=@tealbridge/pure-agy",
-    "update:dsh": "npm run update --workspace=@tealbridge/pure-dsh",
-    "update:check:dsh": "npm run update:check --workspace=@tealbridge/pure-dsh"
+    "update:agy": "node packages/core/bridge/scripts/update-plugin.mjs --bridge-root pure-agy/bridge",
+    "update:check:agy": "node packages/core/bridge/scripts/update-plugin.mjs --bridge-root pure-agy/bridge --check",
+    "update:dsh": "node packages/core/bridge/scripts/update-plugin.mjs --bridge-root pure-dsh/bridge",
+    "update:check:dsh": "node packages/core/bridge/scripts/update-plugin.mjs --bridge-root pure-dsh/bridge --check"
   }
 }

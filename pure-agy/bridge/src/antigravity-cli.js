@@ -59,7 +59,7 @@ export function parseCliModelsOutput(stdout) {
  */
 export function parseQuotaResetDelayMs(errText, fallbackMs = 10 * 60 * 1000) {
   const s = String(errText || '');
-  const phrase = s.match(/(?:resets?\s+in|refreshes?\s+in|try\s+again\s+in|retry\s+after)\s*((?:[^.;\n]|\.(?=\d)){1,64})/i);
+  const phrase = s.match(/(?:resets?\s+(?:in|after)|refreshes?\s+(?:in|after)|try\s+again\s+(?:in|after)|retry\s+(?:in|after))\s*((?:[^.;\n]|\.(?=\d)){1,64})/i);
   if (phrase && phrase[1]) {
     const tail = phrase[1].trim();
     const tokenRe = /(?:^|[\s,]*(?:and\s+)?)(\d+(?:\.\d+)?)\s*(days?|d(?![a-z])|hours?|hrs?|h(?![a-z])|minutes?|mins?|m(?![a-z])|seconds?|secs?|s(?![a-z]))/gi;
@@ -88,11 +88,11 @@ export function parseQuotaResetDelayMs(errText, fallbackMs = 10 * 60 * 1000) {
   return Math.max(5000, Number(fallbackMs) || 10 * 60 * 1000);
 }
 
-// 1) 硬瞬时限流证据（每分钟/每秒/RPM/TPM/当前并发容量满）：最高优先级否决，绝不切备用
-const HARD_TRANSIENT_RATE_LIMIT_RE = /requests?\s+per\s+(?:minute|second|min|sec)|\b(?:rpm|tpm|qps|qpm)\b|per[\s_-]?(?:minute|second)\s+(?:quota|limit)|quota\s+metric[\s\S]{0,100}per\s+(?:minute|second|min|sec)|(?:currently\s+)?at\s+capacity|capacity\s+exceeded/i;
+// 1) 硬瞬时限流证据（每分钟/每秒请求或 token、RPM/TPM/当前并发容量满）：最高优先级否决，绝不切备用
+const HARD_TRANSIENT_RATE_LIMIT_RE = /(?:requests?|tokens?)\s+per\s+(?:minute|second|min|sec)|\b(?:rpm|tpm|qps|qpm)\b|per[\s_-]?(?:minute|second)\s+(?:quota|limit|tokens?)|quota\s+metric[\s\S]{0,100}per\s+(?:minute|second|min|sec)|(?:currently\s+)?at\s+capacity|capacity\s+exceeded/i;
 
-// 2) 明确长周期/个人额度耗尽证据：允许穿透 HTTP 429 / Too Many Requests / Rate limit 泛化外壳触发顶班
-const EXPLICIT_LONG_WINDOW_QUOTA_RE = /(?:requests?\s+per\s+(?:day|week|month)|quota\s+metric[\s\S]{0,100}per\s+(?:day|week|month)|(?:daily|weekly|monthly|5h|individual)\s+(?:usage\s+)?(?:quota|limit)|(?:reached|hit|exceeded)\s+(?:(?:your|the|its|my)\s+)?(?:daily|weekly|monthly|5h|individual)\s+(?:(?:usage|quota)\s+)?(?:quota|limit)|quota\s+limit\s+for\s+today|exhausted\s+your\s+capacity(?:\s+on\s+this\s+model)?|quota\s+will\s+reset\s+(?:in|after)\s+\d+\s*[hd]|额度(?:已)?(?:耗尽|用完|不足))/i;
+// 2) 明确长周期/个人/模型额度耗尽证据：允许穿透 HTTP 429 / Too Many Requests / Rate limit 泛化外壳触发顶班
+const EXPLICIT_LONG_WINDOW_QUOTA_RE = /(?:(?:requests?|tokens?)\s+per\s+(?:day|week|month)|quota\s+metric[\s\S]{0,100}per\s+(?:day|week|month)|(?:daily|weekly|monthly|5h|individual)\s+(?:usage\s+)?(?:quota|limit)|(?:reached|hit|exceeded)\s+(?:(?:your|the|its|my)\s+)?(?:daily|weekly|monthly|5h|individual)\s+(?:(?:usage|quota)\s+)?(?:quota|limit)|(?:model|chat|account)\s+quota\s+(?:exhausted|depleted|exceeded|reached|used)|quota\s+limit\s+for\s+today|exhausted\s+your\s+capacity(?:\s+on\s+this\s+model)?|quota\s+will\s+reset\s+(?:in|after)\s+\d+\s*[hd]|额度(?:已)?(?:耗尽|用完|不足))/i;
 
 // 3) 泛化限流外壳（无明确长周期额度证据时否决，避免把普通 429/限流当成额度耗尽）
 const GENERIC_RATE_LIMIT_SHELL_RE = /rate[\s_-]?limit|too\s+many\s+requests|throttl/i;

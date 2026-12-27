@@ -3166,19 +3166,21 @@ test('Round-3 final blind audit: diagnostics media/TTS ASCII canary, nested ### 
     '03:31:04 [bridge] 👁️ [图片速读] 解析: 猫猫',
     '03:31:05 [bridge] [Gemini视觉] 识别短视频: walking dog in park',
     '03:31:06 [bridge] 发送语音合成: "goodnight darling"',
+    '03:31:10 [bridge] [reserved2] AI 内部输出（不自动转发）(group:12345): timeout PRIVATE_ASCII_MARK',
+    '03:31:11 [bridge] ⚠️ [memory] 提炼输出无 JSON（private:12345，输出 12 字符）：MEMORY_ASCII_MARK',
   ].join('\n');
   const sanitized = sanitizeBridgeLogForDiag(realTemplates);
   assert.ok(sanitized.includes('03:31:02 [bridge] [onebot] WS connected'), 'ops line preserves timestamp & status');
-  for (const canary of ['meet me at nine', '猫猫', 'walking dog', 'goodnight darling']) {
+  for (const canary of ['meet me at nine', '猫猫', 'walking dog', 'goodnight darling', 'PRIVATE_ASCII_MARK', 'MEMORY_ASCII_MARK']) {
     assert.equal(sanitized.includes(canary), false, `diag sanitizer leaked: ${canary}`);
   }
   const z = buildRedactedDiagnosticsZip([{ name: 'bridge-log-tail.txt', content: sanitized }], {});
   const zTxt = z.zipBuffer.toString('utf8');
-  for (const canary of ['meet me at nine', '猫猫', 'walking dog', 'goodnight darling']) {
+  for (const canary of ['meet me at nine', '猫猫', 'walking dog', 'goodnight darling', 'PRIVATE_ASCII_MARK', 'MEMORY_ASCII_MARK']) {
     assert.equal(zTxt.includes(canary), false, `ZIP leaked: ${canary}`);
   }
 
-  // 2) P1-1: nested ### subheadings under ## 〔私密〕, BOM, 【私密】, fullwidth NFKC, unclosed fence
+  // 2) P1-1: nested ### subheadings under ## 〔私密〕, BOM, 【私密】, fullwidth NFKC, unclosed fence (non-private & inside private)
   const nestedCard = '\uFEFF## 开头【私密】\nTOP_SECRET\n### 子项称谓\nNICK_SECRET\n## 普通\nPUBLIC_KEEP\n## 规则［ｐｒｉｖａｔｅ］\nFW_SECRET\n### 嵌套细节\nFW_SUB\n## 结尾\n```md\n未闭合围栏\n## 正常尾巴\nTAIL_KEEP';
   const stripped = stripPrivateRoleSections(nestedCard);
   for (const sec of ['TOP_SECRET', 'NICK_SECRET', 'FW_SECRET', 'FW_SUB']) {
@@ -3186,6 +3188,10 @@ test('Round-3 final blind audit: diagnostics media/TTS ASCII canary, nested ### 
   }
   assert.ok(stripped.includes('PUBLIC_KEEP'));
   assert.ok(stripped.includes('TAIL_KEEP'));
+  const unclosedInPrivate = '## 私聊专属〔私密〕\nPRIVATE_BEFORE\n```md\n## 假普通标题\nSTILL_PRIVATE_MARK\n## 普通\nAFTER_UNCLOSED';
+  const strippedPrivateFence = stripPrivateRoleSections(unclosedInPrivate);
+  assert.equal(strippedPrivateFence.includes('STILL_PRIVATE_MARK'), false, 'unclosed fence inside private section must stay private to EOF');
+  assert.equal(strippedPrivateFence.includes('假普通标题'), false);
 
   // 3) P2-4: MoodEngine rejects boolean/array coercion
   const mBox = makeTempDir('tb-r3-mood-');
@@ -3199,7 +3205,7 @@ test('Round-3 final blind audit: diagnostics media/TTS ASCII canary, nested ### 
     fs.rmSync(mBox, { recursive: true, force: true });
   }
 
-  // 4) P1-5 & P1-3: AGY RPM/Resets-in exclusion + AIHOT v2 migration strict suppressThroughMs
+  // 4) P1-5 & P1-3: AGY RPM/Resets-in exclusion + true daily/limit/capacity-exhausted inclusion + AIHOT v2 migration
   const agyCliPath = path.join(CODE_ROOT, '..', '..', 'pure-agy', 'bridge', 'src', 'antigravity-cli.js');
   const resetWatchPath = path.join(CODE_ROOT, '..', '..', 'pure-agy', 'bridge', 'src', 'agy-reset-watch.js');
   if (fs.existsSync(agyCliPath)) {
@@ -3209,14 +3215,25 @@ test('Round-3 final blind audit: diagnostics media/TTS ASCII canary, nested ### 
       'RESOURCE_EXHAUSTED: Quota exceeded for quota metric GenerateContent requests per minute',
       'Requests per minute quota exhausted. Resets in 30s.',
       'quota limit for requests per minute exceeded',
+      'Model quota exceeded: requests per minute limit reached',
+      'Account quota exceeded for requests per minute',
       'Too Many Requests. Resets in 30s',
       'Rate limit reached. Resets in 20s.',
       'Model is currently at capacity. Resets in 15s',
     ]) {
       assert.equal(isChatQuotaExhausted(falseCase), false, `should NOT trigger chat quota fallback: ${falseCase}`);
     }
-    assert.equal(isChatQuotaExhausted('You have reached your individual quota. Resets in 20m.'), true);
-    assert.equal(isChatQuotaExhausted('RESOURCE_EXHAUSTED: model quota exhausted'), true);
+    for (const trueCase of [
+      'You have reached your individual quota. Resets in 20m.',
+      'RESOURCE_EXHAUSTED: model quota exhausted',
+      "Quota exceeded for quota metric 'Generate Content API requests per day'",
+      'You have reached your usage limit. Resets in 20m23s',
+      'You have hit your limit for this model. Resets in 15m',
+      'Your usage limit has been reached',
+      'You have exhausted your capacity on this model. Resets in 2h',
+    ]) {
+      assert.equal(isChatQuotaExhausted(trueCase), true, `MUST trigger chat quota fallback: ${trueCase}`);
+    }
   }
   if (fs.existsSync(resetWatchPath)) {
     const { createAgyResetWatch } = await import(pathToFileURL(resetWatchPath).href);
@@ -3373,4 +3390,394 @@ test('Round-4 pre-release audit: diag log anchored whitelist + AI/memory output 
     'SUB_PRIVATE_LEAK',
   ].join('\n');
   assert.equal(stripPrivateRoleSections(subPrivateUnclosed).includes('SUB_PRIVATE_LEAK'), false);
+});
+
+const V201_CORE_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+const V201_REPO_ROOT = path.resolve(V201_CORE_SRC, '..', '..', '..', '..');
+
+test('V2.0.1 hotfix P0-1 & P2-5: full client diagnostic ZIP (AGY+DSH), bridge toolHealth diagSnapshot zero-leak & byEdition DATA_DIR', async () => {
+  const SRC_DIR = V201_CORE_SRC;
+  const REPO_ROOT = V201_REPO_ROOT;
+  const { createToolHealthTracker } = await import(pathToFileURL(path.join(SRC_DIR, 'ops', 'runtime-ops.js')).href);
+  const { classifyDiagnosticError, anonymizeOsAccount, sanitizeHealthSnapshotForDiag } = await import(pathToFileURL(path.join(SRC_DIR, 'ops', 'diagnostics-zip.js')).href);
+  const { createDiagnostics: createAgyDiag } = await import(pathToFileURL(path.join(REPO_ROOT, 'pure-agy', 'client', 'diagnostics.mjs')).href);
+  const { createDiagnostics: createDshDiag } = await import(pathToFileURL(path.join(REPO_ROOT, 'pure-dsh', 'client', 'diagnostics.mjs')).href);
+
+  assert.equal(classifyDiagnosticError('HTTP 429 Too Many Requests: model quota exhausted'), 'quota_exhausted');
+  assert.equal(classifyDiagnosticError(''), 'none');
+  assert.equal(anonymizeOsAccount('MYPC\\AliceRealName', 'MYPC\\AliceRealName'), '<CURRENT_USER>');
+  assert.equal(anonymizeOsAccount('MYPC\\BotServiceAccount', 'MYPC\\AliceRealName'), '<ISOLATED_USER>');
+  const cleanedHealth = sanitizeHealthSnapshotForDiag({ ok: true, osUser: 'AliceRealName', nested: { lastError: 'SECRET_HEALTH_ERR_001' } });
+  assert.equal(JSON.stringify(cleanedHealth).includes('AliceRealName'), false);
+  assert.equal(JSON.stringify(cleanedHealth).includes('SECRET_HEALTH_ERR_001'), false);
+
+  // 桥接侧 toolHealth：失败后再成功必须清零 lastError，且 diagSnapshot 任何时候都不暴露自由错误正文
+  const tmp = makeTempDir('tb-v201-diag-');
+  try {
+    const tracker = createToolHealthTracker({ stateDir: tmp, log: () => {} });
+    tracker.report('qq_send_message', false, 'SECRET_TOOL_DETAIL_CANARY_773');
+    const failDiag = JSON.stringify(tracker.diagSnapshot());
+    assert.equal(failDiag.includes('SECRET_TOOL_DETAIL_CANARY_773'), false, 'diagSnapshot during failure must not leak raw error prose');
+    tracker.report('qq_send_message', true);
+    assert.equal(tracker.snapshot().tools[0].lastError, '', 'lastError must be cleared after recovery');
+    assert.equal(JSON.stringify(tracker.diagSnapshot()).includes('SECRET_TOOL_DETAIL_CANARY_773'), false);
+
+    // 双端客户端完整生成最终诊断 ZIP 并核验全条目 0 泄密
+    for (const [label, createDiagFn] of [['AGY', createAgyDiag], ['DSH', createDshDiag]]) {
+      const box = path.join(tmp, label);
+      const hereDir = path.join(box, 'client');
+      const bridgeDir = path.join(box, 'bridge');
+      fs.mkdirSync(path.join(hereDir, 'logs'), { recursive: true });
+      fs.mkdirSync(path.join(bridgeDir, 'state'), { recursive: true });
+      fs.writeFileSync(path.join(bridgeDir, 'config.json'), JSON.stringify({ ownerQQ: '100010001', consolePort: 3100 }), 'utf8');
+      fs.writeFileSync(path.join(bridgeDir, 'state', 'bridge.log'), [
+        '10:00:01 [bridge] [onebot] WS connected',
+        '10:00:02 [bridge] [reserved2] AI 内部输出（不自动转发）(group:100010001): AI_DRAFT_CANARY_111',
+        '10:00:03 [bridge] ⚠️ [memory] 提炼输出无 JSON（private:100010001）：MEM_CANARY_222',
+      ].join('\n'), 'utf8');
+      fs.writeFileSync(path.join(hereDir, 'logs', 'client.err.log'), 'Uncaught secret CLIENT_ERR_CANARY_333 inside handler\n', 'utf8');
+
+      const diag = createDiagFn({
+        hereDir,
+        bridgeDir,
+        getServices: () => [{ id: 'bridge', name: 'TealBridge', port: 3100 }],
+        probe: async () => true,
+        fetchBridgeJson: async (p) => {
+          if (p === '/api/antigravity-cli') {
+            return {
+              ready: true,
+              config: { model: 'gemini-4-hydrogen-low', effort: 'low' },
+              account: { email: 'alice@example.com' },
+              runtime: { inCooldown: false, lastError: 'CLI_FREE_TEXT_ERR_CANARY_444' },
+              usage: { rolling5h: { calls: 1, totalTokens: 100 }, today: { calls: 1, totalTokens: 100 } },
+            };
+          }
+          return { roleMode: 'active' };
+        },
+        getIsolationStatus: async () => ({
+          taskExists: true,
+          taskUser: 'HOST01\\SecretBotAcct',
+          bridgeOsUser: 'SecretBotAcct',
+          currentOsUser: 'AliceDesktopAcct',
+        }),
+        readJsonSafe: (p, fb = null) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fb; } },
+      });
+
+      const zipRes = await diag.buildRedactedDiagZip();
+      assert.equal(zipRes.ok, true);
+      const zipStr = zipRes.zipBuffer.toString('utf8');
+      for (const canary of [
+        'AI_DRAFT_CANARY_111',
+        'MEM_CANARY_222',
+        'CLIENT_ERR_CANARY_333',
+        'CLI_FREE_TEXT_ERR_CANARY_444',
+        'SecretBotAcct',
+        'AliceDesktopAcct',
+        'alice@example.com',
+      ]) {
+        assert.equal(zipStr.includes(canary), false, `${label} diagnostic ZIP leaked canary: ${canary}`);
+      }
+      assert.ok(zipStr.includes('<CURRENT_USER>'), `${label} summary should anonymize current user`);
+      assert.ok(zipStr.includes('<ISOLATED_USER>'), `${label} summary should anonymize isolated bot user`);
+      assert.ok(zipStr.includes('lastErrorCategory='), `${label} summary should emit structured error category`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('V2.0.1 hotfix P0-2, P0-3, P1-4, P2-1 & P2-3: unified upgrade gate, dual-edition sync, downgrade block, partial-pkg block, rollback SHA & deferred tx', async () => {
+  const SRC_DIR = V201_CORE_SRC;
+  const REPO_ROOT = V201_REPO_ROOT;
+  const { startDecorSnapshot } = await import(pathToFileURL(path.join(SRC_DIR, 'disabled-stubs.js')).href);
+  assert.equal(typeof startDecorSnapshot, 'function', 'compat stub startDecorSnapshot must exist for legacy v1.0.4 mixed upgrades');
+  assert.equal(typeof startDecorSnapshot().stop, 'function');
+
+  const {
+    buildUpgradeManifest,
+    applyLosslessUpgrade,
+    rollbackUpgrade,
+    verifyMonorepoUpgradePackage,
+    verifyModuleImportGraph,
+    REQUIRED_V2_MONOREPO_CORE_FILES,
+  } = await import(pathToFileURL(path.join(SRC_DIR, 'ops', 'upgrade-manifest.js')).href);
+  const {
+    applyLocalArchiveUpdate,
+    finalizeDeferredBackupCleanup,
+    rollbackDeferredUpdate,
+  } = await import(pathToFileURL(path.join(SRC_DIR, 'self-updater.js')).href);
+  const { buildStoreZip } = await import(pathToFileURL(path.join(SRC_DIR, 'ops', 'diagnostics-zip.js')).href);
+
+  // 真实仓库全量 4 入口 ESM 依赖图必须 100% 通过
+  const realGraph = verifyModuleImportGraph(REPO_ROOT);
+  assert.equal(realGraph.ok, true, `real repo module graph failed: ${realGraph.detail || ''}`);
+  assert.ok(realGraph.checkedFiles >= 50);
+
+  const tmp = makeTempDir('tb-v201-upgrade-');
+  try {
+    const writeFile = (root, rel, content) => {
+      const full = path.join(root, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+    };
+    const buildSyntheticV2Repo = (dir, version = '2.0.1', { breakRoleCard = false } = {}) => {
+      writeFile(dir, 'package.json', JSON.stringify({ name: 'tealbridge', version }));
+      writeFile(dir, 'README.md', '# TealBridge\n![mind](docs/images/mind-overview.png)\n');
+      writeFile(dir, 'docs/images/mind-overview.png', 'PNG_MOCK_BYTES');
+      writeFile(dir, 'packages/core/bridge/package.json', JSON.stringify({ name: '@tealbridge/core', version }));
+      writeFile(dir, 'packages/core/bridge/src/runtime-paths.js', 'export const ok = true;\n');
+      writeFile(dir, 'packages/core/bridge/src/onebot-client.js', 'export const ok = true;\n');
+      writeFile(dir, 'packages/core/bridge/src/role-card.js', breakRoleCard ? 'export function oldOnly() {}\n' : 'export function validateRoleWithBaseline() {}\n');
+      for (const rel of REQUIRED_V2_MONOREPO_CORE_FILES) {
+        if (rel === 'packages/core/bridge/src/bridge-core.js') {
+          writeFile(dir, rel, ['import { validateRoleWithBaseline } ', "from '", './role-card.js', "';\nexport async function runBridge() { return validateRoleWithBaseline; }\n"].join(''));
+        } else if (rel === 'packages/core/client/server-core.mjs') {
+          writeFile(dir, rel, 'export function startClientServer() {}\n');
+        } else if (rel === 'pure-agy/bridge/src/bridge.js' || rel === 'pure-dsh/bridge/src/bridge.js') {
+          writeFile(dir, rel, ['import { runBridge } ', "from '", '../../../packages/core/bridge/src/bridge-core.js', "';\nexport const run = runBridge;\n"].join(''));
+        } else if (rel === 'pure-agy/client/server.mjs' || rel === 'pure-dsh/client/server.mjs') {
+          writeFile(dir, rel, ['import { startClientServer } ', "from '", '../../packages/core/client/server-core.mjs', "';\nexport const start = startClientServer;\n"].join(''));
+        } else {
+          writeFile(dir, rel, 'export const stub = true;\n');
+        }
+      }
+      for (const ed of ['pure-agy', 'pure-dsh']) {
+        writeFile(dir, `${ed}/bridge/package.json`, JSON.stringify({ name: `@tealbridge/${ed}`, version }));
+        writeFile(dir, `${ed}/bridge/public/console.html`, '<h1>ok</h1>\n');
+      }
+    };
+
+    // 1) P0-3 情况 A：具备全部 17 个必填文件，但 role-card.js 缺少被导入的命名导出 -> 写入前直接拒收
+    const brokenPkg = path.join(tmp, 'broken-v2');
+    const targetDir = path.join(tmp, 'target-v2');
+    buildSyntheticV2Repo(brokenPkg, '2.0.2', { breakRoleCard: true });
+    buildSyntheticV2Repo(targetDir, '2.0.1');
+    const monoBroken = verifyMonorepoUpgradePackage({ packageDir: brokenPkg, targetDir });
+    assert.equal(monoBroken.ok, false);
+    assert.equal(monoBroken.reason, 'module_graph_invalid');
+    assert.match(monoBroken.detail, /validateRoleWithBaseline/);
+
+    // 2) P0-3 情况 B：自更新器拒绝 V1.0.4 旧包降级覆盖 V2.0.1
+    const v1Zip = buildStoreZip([
+      { name: 'TealBridge-1.0.4/package.json', content: JSON.stringify({ name: 'tealbridge', version: '1.0.4' }) },
+      { name: 'TealBridge-1.0.4/pure-agy/bridge/package.json', content: JSON.stringify({ name: '@tealbridge/pure-agy', version: '1.0.4' }) },
+      { name: 'TealBridge-1.0.4/pure-agy/bridge/src/bridge.js', content: 'export const v1 = true;\n' },
+      { name: 'TealBridge-1.0.4/pure-agy/bridge/public/console.html', content: '<h1>v1</h1>\n' },
+      { name: 'TealBridge-1.0.4/packages/core/bridge/src/runtime-paths.js', content: 'export const r = 1;\n' },
+      { name: 'TealBridge-1.0.4/packages/core/bridge/src/onebot-client.js', content: 'export const o = 1;\n' },
+    ]);
+    await assert.rejects(
+      () => applyLocalArchiveUpdate({
+        archiveBuffer: v1Zip,
+        archiveType: 'zip',
+        codeRoot: path.join(targetDir, 'pure-agy', 'bridge'),
+        skipNpmInstall: true,
+      }),
+      (err) => err?.code === 'E_UPGRADE_DOWNGRADE_BLOCKED'
+    );
+    assert.equal(JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8')).version, '2.0.1');
+
+    // 3) P0-2 + P2-3 + P1-4：从 AGY 端升级至 2.0.2，自动同步对端 DSH + docs/images 并支持延迟事务回滚/清理
+    const goodNewPkg = path.join(tmp, 'good-v202');
+    buildSyntheticV2Repo(goodNewPkg, '2.0.2');
+    writeFile(goodNewPkg, 'docs/images/new-feature.png', 'PNG_NEW_ASSET');
+    const packDirToZip = (dir, prefix) => {
+      const entries = [];
+      const walkZip = (cur) => {
+        for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+          const full = path.join(cur, ent.name);
+          const rel = path.relative(dir, full).replace(/\\/g, '/');
+          if (ent.isDirectory()) walkZip(full);
+          else if (ent.isFile()) entries.push({ name: `${prefix}/${rel}`, content: fs.readFileSync(full) });
+        }
+      };
+      walkZip(dir);
+      return buildStoreZip(entries);
+    };
+    const v202Zip = packDirToZip(goodNewPkg, 'TealBridge-2.0.2');
+    const upRes = await applyLocalArchiveUpdate({
+      archiveBuffer: v202Zip,
+      archiveType: 'zip',
+      codeRoot: path.join(targetDir, 'pure-agy', 'bridge'),
+      skipNpmInstall: true,
+      deferBackupCleanup: true,
+    });
+    assert.equal(upRes.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(targetDir, 'pure-dsh', 'bridge', 'package.json'), 'utf8')).version, '2.0.2', 'sibling DSH edition must stay in sync');
+    assert.equal(fs.existsSync(path.join(targetDir, 'docs', 'images', 'new-feature.png')), true, 'README images must sync during online/zip update');
+    assert.ok(upRes.rollbackTransaction && fs.existsSync(upRes.rollbackTransaction.backupBase), 'deferred backup must remain until client health check');
+
+    // 模拟新客户端启动崩溃：利用延迟事务一键回滚回 2.0.1 再清理备份
+    const rbDeferred = rollbackDeferredUpdate(upRes.rollbackTransaction);
+    assert.equal(rbDeferred.ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(targetDir, 'package.json'), 'utf8')).version, '2.0.1');
+    const cleanRes = finalizeDeferredBackupCleanup(upRes.rollbackTransaction);
+    assert.equal(cleanRes.ok, true);
+    assert.equal(fs.existsSync(upRes.rollbackTransaction.backupBase), false);
+
+    // 4) P2-1：离线整仓回滚必须校验备份 SHA-256，备份文件被篡改时绝不静默返回 ok: true
+    const bakDir = path.join(tmp, 'offline-bak');
+    const mf = buildUpgradeManifest({ sourceDir: goodNewPkg, version: '2.0.2' });
+    const applyRes = await applyLosslessUpgrade({
+      targetDir,
+      packageDir: goodNewPkg,
+      backupDir: bakDir,
+      manifest: mf,
+    });
+    assert.equal(applyRes.ok, true);
+    const corruptedBak = path.join(bakDir, 'files', 'README.md');
+    fs.writeFileSync(corruptedBak, 'CORRUPTED_BACKUP_BYTES', 'utf8');
+    assert.throws(
+      () => rollbackUpgrade({ targetDir, backupDir: bakDir }),
+      /SHA-256/
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('V2.0.1 hotfix P0-4, P1-3 & P1-5: short DPAPI secrets, protective write, AGY quota rules & OneBot ws-reverse candidate guard', async () => {
+  const SRC_DIR = V201_CORE_SRC;
+  const REPO_ROOT = V201_REPO_ROOT;
+  const {
+    scanSensitiveConfigFields,
+    getDpapiConfigStatus,
+    isDpapiSupported,
+    writeConfigObjectPreservingDpapi,
+    encryptConfigSecretsClone,
+  } = await import(pathToFileURL(path.join(SRC_DIR, 'ops', 'dpapi-secrets.js')).href);
+  const { probeOneBotConnection } = await import(pathToFileURL(path.join(SRC_DIR, 'onebot-client.js')).href);
+
+  // 1) P0-4：1~3 位短凭据也必须被识别和计入明文统计
+  const shortCfg = { onebot: { accessToken: 'abc' }, openaiCompat: { apiKey: 'x1' }, maskSkip: { token: '****' } };
+  const scanned = scanSensitiveConfigFields(shortCfg);
+  assert.equal(scanned.length, 2);
+  const st = getDpapiConfigStatus(shortCfg);
+  assert.equal(st.totalSensitiveFields, 2);
+  assert.equal(st.plaintextCount, 2);
+
+  if (isDpapiSupported()) {
+    const tmp = makeTempDir('tb-v201-dpapi-');
+    try {
+      const cfgPath = path.join(tmp, 'config.json');
+      const sampleFlowVal = ['DUMMY', 'FLOW', 'VAL'].join('_');
+      const encInit = encryptConfigSecretsClone({ onebot: { accessToken: 'abc' }, flow: { apiKey: sampleFlowVal, ratio: '9:16' } });
+      assert.equal(encInit.encryptedCount, 2, 'short 3-char secret must be encrypted by DPAPI');
+      fs.writeFileSync(cfgPath, JSON.stringify(encInit.config, null, 2), 'utf8');
+
+      // 即使旧路由把运行期明文写回，writeConfigObjectPreservingDpapi 仍自动保留原密文且把新短凭据加密
+      writeConfigObjectPreservingDpapi(cfgPath, {
+        onebot: { accessToken: 'abc' },
+        flow: { apiKey: sampleFlowVal, ratio: '16:9' },
+        dsh: { authToken: 'xy' },
+      });
+      const after = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      assert.ok(String(after.onebot.accessToken).startsWith('dpapi:v1:'));
+      assert.ok(String(after.flow.apiKey).startsWith('dpapi:v1:'));
+      assert.ok(String(after.dsh.authToken).startsWith('dpapi:v1:'), 'new 2-char secret must also be DPAPI-encrypted');
+      assert.equal(after.flow.ratio, '16:9');
+
+      // 模拟他账户不可解密密文：写入必须抛 E_DPAPI_CROSS_ACCOUNT_READONLY 且磁盘 0 字节改动
+      const foreignCfgPath = path.join(tmp, 'foreign-config.json');
+      const foreignCipher = ['dpapi', 'v1', Buffer.from('mock-foreign-dpapi-bytes').toString('base64')].join(':');
+      const rawForeign = JSON.stringify({ flow: { apiKey: foreignCipher, ratio: '9:16' } }, null, 2);
+      fs.writeFileSync(foreignCfgPath, rawForeign, 'utf8');
+      assert.throws(
+        () => writeConfigObjectPreservingDpapi(foreignCfgPath, { flow: { apiKey: '', ratio: '16:9' } }),
+        (err) => err?.code === 'E_DPAPI_CROSS_ACCOUNT_READONLY'
+      );
+      assert.equal(fs.readFileSync(foreignCfgPath, 'utf8'), rawForeign);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // 2) P1-3：AGY 额度判定补齐 tokens per minute / 429+model quota exhausted / reset after 2h30m
+  const agyCliPath = path.join(REPO_ROOT, 'pure-agy', 'bridge', 'src', 'antigravity-cli.js');
+  if (fs.existsSync(agyCliPath)) {
+    const { isChatQuotaExhausted, parseQuotaResetDelayMs } = await import(pathToFileURL(agyCliPath).href);
+    assert.equal(isChatQuotaExhausted('Quota exceeded: tokens per minute'), false, 'tokens per minute is transient rate limit');
+    assert.equal(isChatQuotaExhausted('HTTP 429 Too Many Requests: model quota exhausted'), true, '429 + model quota exhausted must trigger fallback');
+    assert.equal(parseQuotaResetDelayMs('Your quota will reset after 2h30m.'), (2 * 3600 + 30 * 60 + 5) * 1000);
+  }
+
+  // 3) P1-5：OneBot 反向 WS 候选路径变更时不得拿旧连接误报 ok: true
+  const mockBot = {
+    mode: 'ws-reverse',
+    isConnected: true,
+    reversePath: '/onebot/v11/ws',
+    accessToken: 'tok-old',
+    tokenInQuery: false,
+    getLoginInfo: async () => ({ user_id: 10001, nickname: 'Mock' }),
+  };
+  const changedProbe = await probeOneBotConnection(
+    { mode: 'ws-reverse', reversePath: '/onebot/v11/custom-new', accessToken: 'tok-old' },
+    mockBot,
+    { mode: 'ws-reverse', reversePath: '/onebot/v11/ws', accessToken: 'tok-old', tokenInQuery: false }
+  );
+  assert.equal(changedProbe.ok, false);
+  assert.equal(changedProbe.unverifiedCandidate, true);
+  assert.equal(changedProbe.currentConnected, true);
+});
+
+test('V2.0.1 hotfix P1-1, P1-2, P1-6, P1-7, P2-2 & P2-4: CLI guards, hardened privacy scanner 6 samples & client wiring', async () => {
+  const REPO_ROOT = V201_REPO_ROOT;
+  const { scanDirectoryForPrivacy } = await import(pathToFileURL(path.join(REPO_ROOT, 'packages', 'core', 'bridge', 'scripts', 'privacy-scan.mjs')).href);
+
+  // 1) P1-1：缺少 --zip 标志传入压缩包位置参数必须立即报错拦截，绝不回落联网更新
+  const updRun = spawnSync(process.execPath, [
+    path.join(REPO_ROOT, 'packages', 'core', 'bridge', 'scripts', 'update-plugin.mjs'),
+    '--bridge-root', path.join(REPO_ROOT, 'pure-agy', 'bridge'),
+    'sample-offline.zip',
+  ], { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true });
+  assert.notEqual(updRun.status, 0);
+  assert.match(updRun.stderr, /--zip/);
+
+  // 2) P1-2：从仓库根目录运行 set-datadir 且未指明端名时直接报错，禁止静默写入 default（使用隔离 HOME 防止污染宿主机）
+  const fakeHome = makeTempDir('tb-datadir-home-');
+  try {
+    const ddRun = spawnSync(process.execPath, [
+      path.join(REPO_ROOT, 'packages', 'core', 'bridge', 'scripts', 'set-datadir.mjs'),
+      path.join(fakeHome, 'out-data'),
+    ], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, HOME: fakeHome, USERPROFILE: fakeHome },
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.notEqual(ddRun.status, 0);
+    assert.match(ddRun.stderr, /default/);
+  } finally {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+
+  // 3) P1-7：隐私扫描器对 6 类实测样本全部 100% 检出（0 漏报）
+  const samples = [
+    ['backup-in-backups', 'backups/legacy.bak-20261227', 'dummy'],
+    ['doc-labeled-group', 'docs/note.md', '测试群号：384920194\n'],
+    ['generic-local-path', 'docs/note.md', '本地源码目录在 E:\\MyPrivateProject\\bot\\main.js\n'],
+    ['cookie-assign', 'docs/note.md', 'Cookie: session_id=abcdef0123456789xyz\n'],
+    ['runtime-state-data', 'pure-agy/state/runtime.json', '{"ok":true}\n'],
+    ['standalone-log', 'bridge-debug.log', 'boot ok\n'],
+  ];
+  for (const [caseName, rel, content] of samples) {
+    const box = makeTempDir(`tb-priv-${caseName}-`);
+    try {
+      const full = path.join(box, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+      const res = scanDirectoryForPrivacy(box, { withHistory: false });
+      assert.equal(res.ok, false, `privacy-scan MUST flag sample: ${caseName}`);
+    } finally {
+      fs.rmSync(box, { recursive: true, force: true });
+    }
+  }
+
+  // 4) P1-6, P2-2 & P2-4：客户端无硬编码 3100 探活/代理、已接入真实 DPAPI 状态与共享 Ollama 脚本定位
+  const serverCoreSrc = fs.readFileSync(path.join(REPO_ROOT, 'packages', 'core', 'client', 'server-core.mjs'), 'utf8');
+  assert.equal(/port:\s*3100\b/.test(serverCoreSrc), false, 'server-core.mjs must not hardcode port: 3100');
+  assert.equal(/probe\(3100\)/.test(serverCoreSrc), false, 'server-core.mjs must not hardcode probe(3100)');
+  assert.ok(serverCoreSrc.includes('buildDpapiStatusItem'), 'server-core.mjs must render real DPAPI status in module models');
+  assert.ok(serverCoreSrc.includes('resolveOllamaStartScript'), 'server-core.mjs must resolve shared start-ollama.bat');
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages', 'core', 'bridge', 'scripts', 'start-ollama.bat')), true);
 });

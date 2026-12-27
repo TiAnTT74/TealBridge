@@ -333,8 +333,63 @@ export function sanitizeBridgeLogForDiag(rawText) {
   return out.join('\n');
 }
 
+/** 将任意原始错误文本归类为不含自由文本的安全枚举，避免诊断包泄露业务内容或敏感片段 */
+export function classifyDiagnosticError(errText) {
+  const s = String(errText ?? '').trim();
+  if (!s) return 'none';
+  const low = s.toLowerCase();
+  if (/e_dpapi|dpapi/.test(low)) return 'dpapi_error';
+  if (/quota|exhausted|usage\s+limit|额度/.test(low)) return 'quota_exhausted';
+  if (/429|rate[\s_-]?limit|too\s+many\s+requests|throttl|rpm|tpm|at\s+capacity/.test(low)) return 'rate_limit';
+  if (/401|403|unauthori|forbidden|auth|token|login|sign[\s_-]?in|credential|cookie/.test(low)) return 'auth_failed';
+  if (/eperm|eacces|permission|access\s+denied/.test(low)) return 'permission_denied';
+  if (/etimedout|timeout|timed\s+out|aborted|abort/.test(low)) return 'network_timeout';
+  if (/econnrefused|econnreset|enotfound|epipe|eai_again|socket|network|fetch\s+failed|eaddrinuse/.test(low)) return 'network_error';
+  if (/enoent|not\s+found|404/.test(low)) return 'not_found';
+  if (/400|invalid|schema|parse|json|syntax|bad\s+request/.test(low)) return 'invalid_input';
+  if (/exit\s+code|spawn|sigterm|sigkill|killed|crash|process/.test(low)) return 'process_error';
+  return 'runtime_error';
+}
+
+/** 将系统账户名（含 DOMAIN\User）转换为匿名角色标识，防止真实 Windows/Unix 用户名进入诊断包 */
+export function anonymizeOsAccount(rawAccount, currentAccount = '') {
+  const stripDomain = (v) => {
+    const s = String(v ?? '').trim();
+    if (!s || s === '-') return '';
+    const idx = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+    return (idx >= 0 ? s.slice(idx + 1) : s).trim();
+  };
+  const acc = stripDomain(rawAccount);
+  if (!acc) return '-';
+  const cur = stripDomain(currentAccount);
+  if (cur && acc.toLowerCase() === cur.toLowerCase()) return '<CURRENT_USER>';
+  return '<ISOLATED_USER>';
+}
+
+/** 递归清洗健康快照对象中的自由错误文本与系统账户名，只保留结构化排障字段 */
+export function sanitizeHealthSnapshotForDiag(input, depth = 0) {
+  if (depth > 8 || input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input.map((item) => sanitizeHealthSnapshotForDiag(item, depth + 1));
+  }
+  if (typeof input !== 'object') return input;
+  const out = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (/^(?:lastError|error|errorMessage|rawError|stack|reason)$/i.test(k)) {
+      out[`${k}Category`] = classifyDiagnosticError(v);
+      continue;
+    }
+    if (/^(?:osUser|currentOsUser|bridgeOsUser|taskUser|username|user)$/i.test(k) && typeof v === 'string') {
+      out[k] = v.trim() ? '<OS_USER>' : '';
+      continue;
+    }
+    out[k] = sanitizeHealthSnapshotForDiag(v, depth + 1);
+  }
+  return out;
+}
+
 /** 对文本执行强化脱敏，返回 { text, count } */
-export function redactDiagnosticText(input, { literalSecrets = [], knownPaths = {}, username = '' } = {}) {
+export function redactDiagnosticText(input, { literalSecrets = [], knownPaths = {}, username = '', extraUsernames = [] } = {}) {
   let text = String(input ?? '');
   let count = 0;
   for (const [label, rawPath] of Object.entries(knownPaths || {})) {
@@ -370,18 +425,55 @@ export function redactDiagnosticText(input, { literalSecrets = [], knownPaths = 
     text = text.replace(new RegExp(`([A-Za-z]:(?:\\\\\\\\|\\\\|\\/)Users(?:\\\\\\\\|\\\\|\\/))${esc}(?=\\\\\\\\|\\\\|\\/|"|'|$)`, 'gi'), '$1<USER>');
     if (text !== prev) count += 1;
   }
+  const normalizedExtraUsers = new Set();
+  for (const raw of (Array.isArray(extraUsernames) ? extraUsernames : [])) {
+    const s = String(raw || '').trim();
+    if (!s || s === '-' || /^<[^>]+>$/.test(s)) continue;
+    normalizedExtraUsers.add(s);
+    const idx = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+    if (idx >= 0) {
+      const bare = s.slice(idx + 1).trim();
+      if (bare) normalizedExtraUsers.add(bare);
+    }
+  }
+  const sortedExtra = [...normalizedExtraUsers].filter((u) => u.length >= 2).sort((a, b) => b.length - a.length);
+  for (const u of sortedExtra) {
+    const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const prev = text;
+    // 对明确带域名前缀或独立词边界出现的系统用户名统一匿名化，避免泄露真实 Windows 账户名
+    const re = u.includes('\\')
+      ? new RegExp(esc, 'gi')
+      : new RegExp(`(?<![A-Za-z0-9_.-])${esc}(?![A-Za-z0-9_.-])`, 'gi');
+    text = text.replace(re, '<OS_USER>');
+    if (text !== prev) count += 1;
+  }
   return { text, count };
 }
 
 /** Fail-Closed 出包前泄密自检：命中任何已知明文凭据或高置信密钥特征则直接报错阻断 */
-export function scanEntriesForLeaks(entries, literalSecrets = []) {
+export function scanEntriesForLeaks(entries, literalSecrets = [], extraUsernames = []) {
   const hits = [];
+  const checkUsers = [...new Set(
+    (Array.isArray(extraUsernames) ? extraUsernames : [])
+      .map((u) => String(u || '').trim())
+      .filter((u) => u.length >= 3 && !/^<[^>]+>$/.test(u) && !/^(?:system|admin|user|root|default|none|null|true|false)$/i.test(u))
+  )];
   for (const ent of entries) {
     const name = String(ent.name || '');
     const body = Buffer.isBuffer(ent.content) ? ent.content.toString('utf8') : String(ent.content ?? '');
     for (const sec of literalSecrets) {
       if (sec && sec.length >= 6 && body.includes(sec)) {
         hits.push({ file: name, kind: 'literal_secret' });
+        break;
+      }
+    }
+    for (const u of checkUsers) {
+      const esc = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = u.includes('\\')
+        ? new RegExp(esc, 'i')
+        : new RegExp(`(?<![A-Za-z0-9_.-])${esc}(?![A-Za-z0-9_.-])`, 'i');
+      if (re.test(body)) {
+        hits.push({ file: name, kind: 'os_username' });
         break;
       }
     }
@@ -397,19 +489,19 @@ export function scanEntriesForLeaks(entries, literalSecrets = []) {
 /**
  * 全内存脱敏并打包诊断 ZIP（Fail-Closed：若自检发现任何泄密残留，抛出 E_DIAGNOSTIC_LEAK_DETECTED）。
  * @param {Array<{name: string, content: string}>} rawEntries
- * @param {{ cfg?: object, extraSecrets?: string[], knownPaths?: Record<string,string>, username?: string }} opts
+ * @param {{ cfg?: object, extraSecrets?: string[], knownPaths?: Record<string,string>, username?: string, extraUsernames?: string[] }} opts
  * @returns {{ ok: true, zipBuffer: Buffer, fileCount: number, redactedCount: number, bytes: number }}
  */
-export function buildRedactedDiagnosticsZip(rawEntries, { cfg = {}, extraSecrets = [], knownPaths = {}, username = '' } = {}) {
+export function buildRedactedDiagnosticsZip(rawEntries, { cfg = {}, extraSecrets = [], knownPaths = {}, username = '', extraUsernames = [] } = {}) {
   const literalSecrets = collectSecretsFromConfig(cfg, extraSecrets);
   let totalRedacted = 0;
   const sanitized = rawEntries.map((ent) => {
-    const r = redactDiagnosticText(ent.content, { literalSecrets, knownPaths, username });
+    const r = redactDiagnosticText(ent.content, { literalSecrets, knownPaths, username, extraUsernames });
     totalRedacted += r.count;
     return { name: ent.name, content: r.text };
   });
 
-  const leaks = scanEntriesForLeaks(sanitized, literalSecrets);
+  const leaks = scanEntriesForLeaks(sanitized, literalSecrets, extraUsernames);
   if (leaks.length > 0) {
     const err = new Error(`E_DIAGNOSTIC_LEAK_DETECTED: 诊断包出包自检发现疑似凭据残留（${leaks.map((x) => `${x.file}:${x.kind}`).join(', ')}），已阻断生成`);
     err.code = 'E_DIAGNOSTIC_LEAK_DETECTED';

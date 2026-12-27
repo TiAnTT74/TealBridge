@@ -4,7 +4,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { redactDiagnosticText, buildRedactedDiagnosticsZip, sanitizeBridgeLogForDiag } from '../../packages/core/bridge/src/ops/diagnostics-zip.js';
+import {
+  redactDiagnosticText,
+  buildRedactedDiagnosticsZip,
+  sanitizeBridgeLogForDiag,
+  classifyDiagnosticError,
+  anonymizeOsAccount,
+} from '../../packages/core/bridge/src/ops/diagnostics-zip.js';
+import { resolveDataDir } from '../../packages/core/bridge/src/runtime-paths.js';
 
 function probeHostPort(host, port, timeoutMs = 800) {
   return new Promise((resolve) => {
@@ -339,21 +346,12 @@ export function createDiagnostics({
   appLabel = 'TealBridge'
 }) {
   function resolveClientDataDir() {
-    if (process.env.TEALBRIDGE_DATA_DIR) return path.resolve(process.env.TEALBRIDGE_DATA_DIR);
-    if (process.env.HAKIMI_DATA_DIR) return path.resolve(process.env.HAKIMI_DATA_DIR);
-    for (const ptrName of ['tealbridge-datadir.json', 'hakimi-qq-datadir.json']) {
-      try {
-        const ptr = path.join(os.homedir(), '.gemini', ptrName);
-        if (fs.existsSync(ptr)) {
-          const p = JSON.parse(fs.readFileSync(ptr, 'utf8').replace(/^\uFEFF/, ''));
-          if (p?.dataDir) return path.resolve(p.dataDir);
-        }
-      } catch {}
+    try {
+      return resolveDataDir('', { codeRoot: bridgeDir });
+    } catch {
+      if (fs.existsSync(path.join(bridgeDir, 'config.json'))) return bridgeDir;
+      return path.resolve(bridgeDir, '..', 'data');
     }
-    if (fs.existsSync(path.join(bridgeDir, 'config.json'))) return bridgeDir;
-    const sibling = path.resolve(bridgeDir, '..', 'data');
-    if (fs.existsSync(path.join(sibling, 'config.json'))) return sibling;
-    return sibling;
   }
 
   async function runEnvDiagnostics() {
@@ -594,11 +592,12 @@ export function createDiagnostics({
       getIsolationStatus({ force: true })
     ]);
 
+    const extraUsernames = [iso?.taskUser, iso?.bridgeOsUser, iso?.currentOsUser].filter(Boolean);
     const lines = [
       `=== ${appLabel}客户端 · 脱敏诊断摘要 ===`,
       `生成时间: ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
       `系统环境: ${process.platform} ${os.release()} | Node ${process.version}`,
-      `账户隔离: taskExists=${Boolean(iso.taskExists)} taskUser=${iso.taskUser || '-'} bridgeOsUser=${iso.bridgeOsUser || '-'} currentOsUser=${iso.currentOsUser || '-'}`,
+      `账户隔离: taskExists=${Boolean(iso.taskExists)} taskUser=${anonymizeOsAccount(iso.taskUser, iso.currentOsUser)} bridgeOsUser=${anonymizeOsAccount(iso.bridgeOsUser, iso.currentOsUser)} currentOsUser=${anonymizeOsAccount(iso.currentOsUser, iso.currentOsUser)}`,
       '',
       '--- 服务端口状态 ---',
       ...svcStatus.map((s) => `- ${s.name}${s.port ? ` (${s.port})` : ''}: ${s.up === null ? '无端口' : (s.up ? '在线' : '离线')}`),
@@ -613,32 +612,38 @@ export function createDiagnostics({
       const ut = cliSummary.usage?.today || {};
       lines.push('--- Antigravity CLI 运行态 ---');
       lines.push(`- model=${cliSummary.config?.model}/${cliSummary.config?.effort} | ready=${cliSummary.ready} | account=${cliSummary.account?.email ? 'signed-in' : '-'} | roleMode=${statusJson?.roleMode || '-'}`);
-      lines.push(`- 冷却=${cliSummary.runtime?.inCooldown ? `${cliSummary.runtime.cooldownLeftSec}s` : '否'} | lastError=${cliSummary.runtime?.lastError || '(无)'}`);
+      lines.push(`- 冷却=${cliSummary.runtime?.inCooldown ? `${cliSummary.runtime.cooldownLeftSec}s` : '否'} | lastErrorCategory=${classifyDiagnosticError(cliSummary.runtime?.lastError)}`);
       lines.push(`- 5h统计: ${u5.calls ?? 0}轮 / ${u5.totalTokens ?? 0} tok (命中 ${u5.cacheHitRate ?? 0}%) | 今日: ${ut.calls ?? 0}轮 / ${ut.totalTokens ?? 0} tok`);
       const cliBundleInfo = inspectCliRuntimeChecks({ cfg, bridgeDir, iso, readJsonSafe });
       lines.push(`- CLI基线: ${cliBundleInfo.usageSummaryText} | ${cliBundleInfo.pluginSummaryText}`);
       lines.push('');
     }
 
-    const bridgeTailRaw = tailLinesSafe(path.join(bridgeDir, 'state', 'bridge.log'), 20).join('\n');
+    const bridgeTailRaw = tailLinesSafe(path.join(dataDir, 'state', 'bridge.log'), 20).join('\n')
+      || tailLinesSafe(path.join(bridgeDir, 'state', 'bridge.log'), 20).join('\n');
     const bridgeTail = bridgeTailRaw ? sanitizeBridgeLogForDiag(bridgeTailRaw).split('\n').filter(Boolean) : [];
     if (bridgeTail.length) {
       lines.push('--- 桥接最近日志 (脱敏摘要，最后 20 行) ---', ...bridgeTail, '');
     }
-    const clientErrTail = tailLinesSafe(path.join(hereDir, 'logs', 'client.err.log'), 12);
+    const clientErrRaw = tailLinesSafe(path.join(hereDir, 'logs', 'client.err.log'), 12).join('\n');
+    const clientErrTail = clientErrRaw ? sanitizeBridgeLogForDiag(clientErrRaw).split('\n').filter(Boolean) : [];
     if (clientErrTail.length) {
-      lines.push('--- 客户端错误日志 (最后 12 行) ---', ...clientErrTail, '');
+      lines.push('--- 客户端错误日志 (脱敏摘要，最后 12 行) ---', ...clientErrTail, '');
     }
 
     const r1 = redact(lines.join('\n'));
-    const r2 = redactDiagnosticText(r1.text, { knownPaths: { DATA_DIR: dataDir, CODE_DIR: bridgeDir, CLIENT_DIR: hereDir } });
+    const r2 = redactDiagnosticText(r1.text, {
+      knownPaths: { DATA_DIR: dataDir, CODE_DIR: bridgeDir, CLIENT_DIR: hereDir },
+      extraUsernames,
+    });
     const text = r2.text;
     const count = r1.count + r2.count;
     return {
       ok: true,
       text,
       lineCount: text.split('\n').length,
-      redactedCount: count
+      redactedCount: count,
+      extraUsernames,
     };
   }
 
@@ -661,6 +666,7 @@ export function createDiagnostics({
     return buildRedactedDiagnosticsZip(entries, {
       cfg,
       extraSecrets,
+      extraUsernames: bundle.extraUsernames || [],
       knownPaths: { DATA_DIR: dataDir, CODE_DIR: bridgeDir, CLIENT_DIR: hereDir },
     });
   }

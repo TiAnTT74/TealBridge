@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -35,8 +37,36 @@ jobs:
         working-directory: pure-agy/bridge
         run: npm test
 
-      - name: Run privacy & leaked-path scan
-        run: npm run privacy-scan
+      - name: Run privacy & leaked-path scan (including full git history)
+        run: npm run privacy-scan -- --history
+
+      - name: Verify full ESM module import graph & README image assets
+        shell: bash
+        run: |
+          node --input-type=module - <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { verifyModuleImportGraph } from './packages/core/bridge/src/ops/upgrade-manifest.js';
+
+          const g = verifyModuleImportGraph('.');
+          if (!g.ok) {
+            throw new Error(`Module graph verification failed: ${g.detail}`);
+          }
+          console.log(`OK ESM module graph: ${g.checkedFiles} files, ${g.checkedEdges} edges across AGY+DSH bridge & client`);
+
+          const readme = fs.readFileSync('README.md', 'utf8');
+          const imgRefs = [...readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]).filter((u) => !/^https?:\/\//i.test(u));
+          if (imgRefs.length === 0) throw new Error('README.md has no local preview images');
+          for (const rel of imgRefs) {
+            const p = path.resolve(rel);
+            if (!fs.existsSync(p)) throw new Error(`Missing README image: ${rel}`);
+            const buf = fs.readFileSync(p);
+            const isPng = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+            const isJpg = buf.length > 3 && buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+            if (!isPng && !isJpg) throw new Error(`Invalid image signature for README asset: ${rel}`);
+          }
+          console.log(`OK README local images (${imgRefs.length}): ${imgRefs.join(', ')}`);
+          EOF
 
       - name: Validate HTML inline scripts & all Markdown relative links
         shell: bash

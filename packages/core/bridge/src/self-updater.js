@@ -22,6 +22,12 @@ import zlib from 'node:zlib';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CODE_ROOT as RUNTIME_CODE_ROOT } from './runtime-paths.js';
+import {
+  compareSemver,
+  parseSemverParts,
+  verifyMonorepoUpgradePackage,
+  verifyModuleImportGraph,
+} from './ops/upgrade-manifest.js';
 
 const FALLBACK_CORE_BRIDGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1081,6 +1087,80 @@ function pruneNewEntriesInTarget(bakDir, curDir, filter = null) {
   }
 }
 
+function readPackageVersionSafe(pkgJsonPath) {
+  try {
+    if (!fs.existsSync(pkgJsonPath)) return '';
+    const j = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    return String(j?.version || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function isSensitiveOrRuntimeRelPathForRollback(relNorm, baseName) {
+  const segs = relNorm ? relNorm.split('/').filter(Boolean) : [];
+  const hasDir = (name) => segs.includes(name);
+  return (
+    hasDir('node_modules')
+    || baseName.endsWith('.tmp')
+    || baseName.includes('.bak')
+    || baseName === 'config.json'
+    || hasDir('state')
+    || hasDir('data')
+    || hasDir('logs')
+    || baseName === '.client-token'
+    || baseName === '.client-pid'
+    || baseName === 'webview2loader.dll'
+  );
+}
+
+function makeSyncRelFilter(baseDir, kind = 'bridge') {
+  return (p) => {
+    const rel = path.relative(baseDir, p).replace(/\\/g, '/').toLowerCase();
+    if (!rel || rel === '.') return true;
+    const base = path.basename(rel);
+    if (isSensitiveOrRuntimeRelPathForRollback(rel, base)) return false;
+    if (kind === 'client') {
+      const segs = rel.split('/').filter(Boolean);
+      if (segs.includes('browser-profile') || segs.includes('client-profile') || segs.includes('webview2-profile')) return false;
+      if (base.endsWith('.log') || base.endsWith('.exe') || base.endsWith('.dll') || base === 'settings.json' || base === 'ui.custom.html') return false;
+    }
+    return true;
+  };
+}
+
+/** 客户端延迟事务：待新版客户端健康拉起后安全清理回滚备份 */
+export function finalizeDeferredBackupCleanup(tx) {
+  const backupBase = String(tx?.backupBase || '').trim();
+  if (!backupBase) return { ok: true, cleaned: false };
+  try {
+    if (fs.existsSync(backupBase)) fs.rmSync(backupBase, { recursive: true, force: true });
+    return { ok: true, cleaned: true };
+  } catch (err) {
+    return { ok: false, cleaned: false, error: err?.message || String(err) };
+  }
+}
+
+/** 客户端延迟事务：若新版客户端重启后无法健康监听端口，依据持久化事务记录自动回滚旧版代码 */
+export function rollbackDeferredUpdate(tx) {
+  const records = Array.isArray(tx?.records) ? tx.records : [];
+  const errors = [];
+  for (const rec of records) {
+    try {
+      const filter = makeSyncRelFilter(rec.targetPath, rec.filterKind || 'bridge');
+      if (!rec.existedBefore) {
+        if (fs.existsSync(rec.targetPath)) fs.rmSync(rec.targetPath, { recursive: true, force: true });
+      } else {
+        pruneNewEntriesInTarget(rec.bakDst, rec.targetPath, filter);
+        if (fs.existsSync(rec.bakDst)) copyTreeSafeSync(rec.bakDst, rec.targetPath);
+      }
+    } catch (rbErr) {
+      errors.push(`${path.basename(rec.targetPath || '')}: ${rbErr?.message ?? rbErr}`);
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
 async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} }) {
   verifyStagingIntegrity(bridgeRoot);
   fs.mkdirSync(dstDir, { recursive: true });
@@ -1093,6 +1173,20 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
   const dstCoreRoot = fs.existsSync(path.join(dstMonorepoRoot, 'packages', 'core'))
     ? path.join(dstMonorepoRoot, 'packages', 'core')
     : '';
+
+  // ── 统一防降级门禁（第一次写入前即拒绝所有旧包） ──
+  const incomingVer = readPackageVersionSafe(path.join(srcMonorepoRoot, 'package.json'))
+    || readPackageVersionSafe(path.join(bridgeRoot, 'package.json'));
+  const currentVer = readPackageVersionSafe(path.join(dstMonorepoRoot, 'package.json'))
+    || readPackageVersionSafe(path.join(dstDir, 'package.json'));
+  if (!meta.allowDowngrade && incomingVer && currentVer && parseSemverParts(incomingVer) && parseSemverParts(currentVer)) {
+    if (compareSemver(incomingVer, currentVer) < 0) {
+      const err = new Error(`更新包版本 (${incomingVer}) 低于当前已安装版本 (${currentVer})，已阻断降级覆盖以防安装目录损坏`);
+      err.code = 'E_UPGRADE_DOWNGRADE_BLOCKED';
+      throw err;
+    }
+  }
+
   // 若更新包已切换为 V2 薄入口，但本地目录缺少 packages/core，则立刻中止并指引按整仓迁移，防止覆盖变砖
   const incomingBridgeText = fs.existsSync(path.join(bridgeRoot, 'src', 'bridge.js'))
     ? fs.readFileSync(path.join(bridgeRoot, 'src', 'bridge.js'), 'utf8')
@@ -1102,6 +1196,27 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
   }
   const hasRootPkg = fs.existsSync(path.join(dstMonorepoRoot, 'package.json'))
     && fs.existsSync(path.join(srcMonorepoRoot, 'package.json'));
+  const isMonorepoTarget = Boolean(
+    srcCoreRoot && dstCoreRoot && hasRootPkg
+    && fs.existsSync(path.join(srcMonorepoRoot, 'pure-agy'))
+    && fs.existsSync(path.join(srcMonorepoRoot, 'pure-dsh'))
+  );
+
+  // ── 统一包身份、核心全集与 ESM 完整依赖图预检（拒绝残包与破坏性混装） ──
+  if (isMonorepoTarget) {
+    const monoPre = verifyMonorepoUpgradePackage({
+      packageDir: srcMonorepoRoot,
+      targetDir: dstMonorepoRoot,
+    });
+    if (!monoPre.ok) {
+      throw new Error(`更新包预检未通过（${monoPre.reason}）：${monoPre.detail || ''}`);
+    }
+  } else {
+    const graphPre = verifyModuleImportGraph(bridgeRoot, ['src/bridge.js']);
+    if (!graphPre.ok) {
+      throw new Error(`更新包模块依赖预检未通过：${graphPre.detail || ''}`);
+    }
+  }
 
   const corePkgOk = !(srcCoreRoot && dstCoreRoot
     && fs.existsSync(path.join(dstCoreRoot, 'bridge', 'package.json'))
@@ -1116,38 +1231,20 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     && corePkgOk
     && rootPkgOk;
 
-  // 仅对相对于同步根路径的段落做过滤，彻底避免安装路径本身含 D:\Data\... / D:\Logs\... 时误跳过备份与回滚
-  const isSensitiveOrRuntimeRelPath = (relNorm, baseName) => {
-    const segs = relNorm ? relNorm.split('/').filter(Boolean) : [];
-    const hasDir = (name) => segs.includes(name);
-    return (
-      hasDir('node_modules')
-      || baseName.endsWith('.tmp')
-      || baseName.includes('.bak')
-      || baseName === 'config.json'
-      || hasDir('state')
-      || hasDir('data')
-      || hasDir('logs')
-      || baseName === '.client-token'
-      || baseName === '.client-pid'
-      || baseName === 'webview2loader.dll'
-    );
-  };
-  const makeRelFilter = (baseDir, kind = 'bridge') => (p) => {
-    const rel = path.relative(baseDir, p).replace(/\\/g, '/').toLowerCase();
-    if (!rel || rel === '.') return true;
-    const base = path.basename(rel);
-    if (isSensitiveOrRuntimeRelPath(rel, base)) return false;
-    if (kind === 'client') {
-      const segs = rel.split('/').filter(Boolean);
-      if (segs.includes('browser-profile') || segs.includes('client-profile') || segs.includes('webview2-profile')) return false;
-      if (base.endsWith('.log') || base.endsWith('.exe') || base.endsWith('.dll') || base === 'settings.json' || base === 'ui.custom.html') return false;
-    }
-    return true;
-  };
+  const makeRelFilter = makeSyncRelFilter;
 
-  // 单一真源 SYNC_MANIFEST：备份快照与目标写入同源同步，彻底消除清单分裂
+  // 单一真源 SYNC_MANIFEST：备份快照与目标写入同源同步；Monorepo 下双端入口同时同步，彻底根除跨端混装
   const coreWillSync = Boolean(srcCoreRoot && dstCoreRoot && path.resolve(srcCoreRoot) !== path.resolve(bridgeRoot, '..'));
+  const curEditionName = path.basename(dstEditionDir).toLowerCase();
+  const siblingEditionName = curEditionName === 'pure-agy' ? 'pure-dsh' : (curEditionName === 'pure-dsh' ? 'pure-agy' : '');
+  const siblingSrcEditionDir = siblingEditionName ? path.join(srcMonorepoRoot, siblingEditionName) : '';
+  const siblingDstEditionDir = siblingEditionName ? path.join(dstMonorepoRoot, siblingEditionName) : '';
+  const syncSiblingEdition = Boolean(
+    coreWillSync && hasRootPkg && siblingEditionName
+    && fs.existsSync(path.join(siblingSrcEditionDir, 'bridge'))
+    && fs.existsSync(siblingDstEditionDir)
+  );
+
   const syncEntries = [
     ...ITEMS_TO_SYNC.map((rel) => ({
       key: `bridge_${rel}`,
@@ -1181,6 +1278,33 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
       dstPath: path.join(dstEditionDir, 'agy-workspace'),
       filterKind: 'bridge',
     }] : []),
+    ...(syncSiblingEdition ? [
+      ...ITEMS_TO_SYNC.map((rel) => ({
+        key: `sib_bridge_${rel}`,
+        srcPath: path.join(siblingSrcEditionDir, 'bridge', rel),
+        dstPath: path.join(siblingDstEditionDir, 'bridge', rel),
+        filterKind: 'bridge',
+      })),
+      ...(fs.existsSync(path.join(siblingSrcEditionDir, 'bridge', 'roles')) ? [{
+        key: 'sib_roles',
+        srcPath: path.join(siblingSrcEditionDir, 'bridge', 'roles'),
+        dstPath: path.join(siblingDstEditionDir, 'bridge', 'roles'),
+        filterKind: 'bridge',
+        preserveExisting: true,
+      }] : []),
+      ...(fs.existsSync(path.join(siblingDstEditionDir, 'client')) && fs.existsSync(path.join(siblingSrcEditionDir, 'client')) ? [{
+        key: 'sib_client',
+        srcPath: path.join(siblingSrcEditionDir, 'client'),
+        dstPath: path.join(siblingDstEditionDir, 'client'),
+        filterKind: 'client',
+      }] : []),
+      ...(fs.existsSync(path.join(siblingDstEditionDir, 'agy-workspace')) && fs.existsSync(path.join(siblingSrcEditionDir, 'agy-workspace')) ? [{
+        key: 'sib_agy_ws',
+        srcPath: path.join(siblingSrcEditionDir, 'agy-workspace'),
+        dstPath: path.join(siblingDstEditionDir, 'agy-workspace'),
+        filterKind: 'bridge',
+      }] : []),
+    ] : []),
     ...(coreWillSync ? [{
       key: 'core',
       srcPath: srcCoreRoot,
@@ -1208,6 +1332,12 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
         dstPath: path.join(dstMonorepoRoot, 'docs', 'V2.0.0升级与魔改迁移指南.md'),
         filterKind: 'bridge',
       }] : []),
+      ...(fs.existsSync(path.join(srcMonorepoRoot, 'docs', 'images')) ? [{
+        key: 'root_docs_images',
+        srcPath: path.join(srcMonorepoRoot, 'docs', 'images'),
+        dstPath: path.join(dstMonorepoRoot, 'docs', 'images'),
+        filterKind: 'bridge',
+      }] : []),
       ...(fs.existsSync(path.join(srcMonorepoRoot, 'tools')) ? [{
         key: 'root_tools',
         srcPath: path.join(srcMonorepoRoot, 'tools'),
@@ -1217,11 +1347,16 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     ] : []),
   ];
 
-  // V2.0.0 架构合并后需清理的 v1.x 幽灵旧文件（仅当对应目录已纳入本轮备份且新核心就位时才删，失败 100% 回滚）
+  // V2.0.0 架构合并后需清理的 v1.x 幽灵旧文件（双端同步清理；仅当对应目录已纳入本轮备份且新核心就位时才删，失败 100% 回滚）
   const obsoleteCleanupPairs = [
     [path.join(dstDir, 'src', 'message-pipeline.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'message-pipeline.js') : ''],
     [path.join(dstDir, 'src', 'api', 'routes', 'system-routes.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'api', 'routes', 'system-routes.js') : ''],
     [path.join(dstEditionDir, 'client', 'ui.html'), dstCoreRoot ? path.join(dstCoreRoot, 'client', 'ui.html') : ''],
+    ...(syncSiblingEdition ? [
+      [path.join(siblingDstEditionDir, 'bridge', 'src', 'message-pipeline.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'message-pipeline.js') : ''],
+      [path.join(siblingDstEditionDir, 'bridge', 'src', 'api', 'routes', 'system-routes.js'), dstCoreRoot ? path.join(dstCoreRoot, 'bridge', 'src', 'api', 'routes', 'system-routes.js') : ''],
+      [path.join(siblingDstEditionDir, 'client', 'ui.html'), dstCoreRoot ? path.join(dstCoreRoot, 'client', 'ui.html') : ''],
+    ] : []),
     ...(coreWillSync ? [
       [path.join(dstCoreRoot, 'bridge', 'src', 'mind', 'desktop-eye.js'), path.join(dstCoreRoot, 'bridge', 'src', 'bridge-core.js')],
       [path.join(dstCoreRoot, 'bridge', 'src', 'mind', 'mood-outbox.js'), path.join(dstCoreRoot, 'bridge', 'src', 'bridge-core.js')],
@@ -1243,7 +1378,7 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
       if (existedBefore) {
         copyTreeSafeSync(item.dstPath, bakDst, { filter: dstFilter });
       }
-      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore, filter: dstFilter });
+      backupRecords.push({ bakDst, targetPath: item.dstPath, existedBefore, filterKind: item.filterKind, filter: dstFilter });
     }
 
     let updatedFiles = 0;
@@ -1263,7 +1398,18 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     }
 
     verifyStagingIntegrity(dstDir);
-    // 1. 静态语法与结构校验先于 npm install：源码有错绝不改写 node_modules
+    // 1. 静态完整依赖图与语法校验先于 npm install：源码有错绝不改写 node_modules，且双端均通过才放行
+    if (isMonorepoTarget) {
+      const postGraph = verifyModuleImportGraph(dstMonorepoRoot);
+      if (!postGraph.ok) {
+        throw new Error(`升级后双端模块依赖校验失败：${postGraph.detail}`);
+      }
+    } else {
+      const postGraph = verifyModuleImportGraph(dstDir, ['src/bridge.js']);
+      if (!postGraph.ok) {
+        throw new Error(`升级后模块依赖校验失败：${postGraph.detail}`);
+      }
+    }
     if (typeof meta.verifyStatic === 'function') {
       await meta.verifyStatic(dstDir);
     }
@@ -1306,11 +1452,28 @@ async function applyStagingToCodeRoot({ bridgeRoot, dstDir, method, meta = {} })
     if (typeof meta.verifyInstalled === 'function') {
       await meta.verifyInstalled(dstDir);
     }
+    let rollbackTransaction = null;
+    if (meta.deferBackupCleanup) {
+      preserveBackupOnExit = true;
+      rollbackTransaction = {
+        backupBase,
+        dstDir,
+        version,
+        createdAt: new Date().toISOString(),
+        records: backupRecords.map(({ bakDst, targetPath, existedBefore, filterKind }) => ({
+          bakDst,
+          targetPath,
+          existedBefore,
+          filterKind,
+        })),
+      };
+    }
     return {
       ok: true,
       method,
       updatedFiles,
       depsUpdated: !depsUnchanged,
+      rollbackTransaction,
       current: {
         version,
         displayVersion: formatDisplayVersion(version),
@@ -1576,6 +1739,8 @@ export async function applyLocalArchiveUpdate({
   repo = '',
   verifyStatic = null,
   verifyInstalled = null,
+  deferBackupCleanup = false,
+  allowDowngrade = false,
 } = {}) {
   const dstDir = path.resolve(codeRoot);
   assertNotDirtyGitRepo(dstDir);
@@ -1608,6 +1773,8 @@ export async function applyLocalArchiveUpdate({
         commitMessage: `Local ${archiveType} archive update`,
         verifyStatic,
         verifyInstalled,
+        deferBackupCleanup,
+        allowDowngrade,
       },
     });
   } finally {
@@ -1630,6 +1797,8 @@ export async function performOnlineUpdate({
   verifyStatic = null,
   verifyInstalled = null,
   proxyUrl = '',
+  deferBackupCleanup = false,
+  allowDowngrade = false,
 } = {}) {
   const dstDir = path.resolve(codeRoot);
   assertNotDirtyGitRepo(dstDir);
@@ -1644,7 +1813,7 @@ export async function performOnlineUpdate({
         bridgeRoot: locateExtractedBridgeRoot(staging, dstDir),
         dstDir,
         method: 'local-staging',
-        meta: { skipNpmInstall, commitMessage: 'Offline staging update', verifyStatic, verifyInstalled },
+        meta: { skipNpmInstall, commitMessage: 'Offline staging update', verifyStatic, verifyInstalled, deferBackupCleanup, allowDowngrade },
       });
     }
 
@@ -1713,7 +1882,7 @@ export async function performOnlineUpdate({
       bridgeRoot: locateExtractedBridgeRoot(extractDir, dstDir),
       dstDir,
       method: resolvedMirrorUrl ? 'mirror-archive' : 'github-tarball',
-      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall, verifyStatic, verifyInstalled },
+      meta: { repo: slug, branch, commitSha: remoteSha, skipNpmInstall, verifyStatic, verifyInstalled, deferBackupCleanup, allowDowngrade },
     });
   } finally {
     try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}

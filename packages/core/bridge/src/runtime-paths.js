@@ -60,7 +60,11 @@ function findEditionBridgeRoot() {
     }
   }
   const cwd = process.cwd();
-  probes.push(cwd, path.join(cwd, 'bridge'), path.resolve(cwd, '..', 'bridge'));
+  const cwdIsMonorepoRoot = fs.existsSync(path.join(cwd, 'packages', 'core'));
+  probes.push(cwd);
+  if (!cwdIsMonorepoRoot) {
+    probes.push(path.join(cwd, 'bridge'), path.resolve(cwd, '..', 'bridge'));
+  }
 
   for (const cand of probes) {
     if (isEditionBridgeDir(cand)) return path.resolve(cand);
@@ -70,7 +74,7 @@ function findEditionBridgeRoot() {
 
 export let CODE_ROOT = findEditionBridgeRoot();
 
-function getCurrentEditionName(codeRoot = CODE_ROOT) {
+export function getCurrentEditionName(codeRoot = CODE_ROOT) {
   const base = path.basename(path.dirname(path.resolve(codeRoot || CORE_ROOT))).toLowerCase();
   if (base === 'pure-agy' || base === 'pure-dsh') return base;
   if (fs.existsSync(path.join(codeRoot, 'scripts', 'setup-dsh.mjs'))) return 'pure-dsh';
@@ -129,14 +133,15 @@ export function readDataDirRedirect(homeDir = os.homedir(), edition = getCurrent
   return '';
 }
 
-export function resolveDataDir(explicitDir = '') {
-  const edition = getCurrentEditionName();
-  const repoRoot = findEditionBridgeRoot() !== CORE_ROOT
+export function resolveDataDir(explicitDir = '', { codeRoot = CODE_ROOT } = {}) {
+  const effectiveCodeRoot = codeRoot ? path.resolve(codeRoot) : CODE_ROOT;
+  const edition = getCurrentEditionName(effectiveCodeRoot);
+  const repoRoot = effectiveCodeRoot !== CORE_ROOT
     ? path.resolve(CORE_ROOT, '..', '..', '..')
     : path.resolve(CORE_ROOT, '..');
   const guardSafeDataDir = (cand) => {
     const resolved = path.resolve(cand);
-    if (isPathInside(CORE_ROOT, resolved) || isPathInside(resolved, CORE_ROOT) || isPathInside(resolved, CODE_ROOT)) {
+    if (isPathInside(CORE_ROOT, resolved) || isPathInside(resolved, CORE_ROOT) || isPathInside(resolved, effectiveCodeRoot)) {
       throw new Error(`拒绝将 DATA_DIR 指向代码目录内部或代码祖目录: ${resolved}`);
     }
     if (fs.existsSync(path.join(repoRoot, 'packages', 'core')) && path.resolve(resolved) === path.resolve(repoRoot)) {
@@ -156,18 +161,18 @@ export function resolveDataDir(explicitDir = '') {
   const redirected = readDataDirRedirect(os.homedir(), edition);
   if (redirected) return guardSafeDataDir(redirected);
 
-  if (fs.existsSync(path.join(CODE_ROOT, 'config.json'))) {
-    return CODE_ROOT;
+  if (fs.existsSync(path.join(effectiveCodeRoot, 'config.json'))) {
+    return effectiveCodeRoot;
   }
 
-  const normalizedRoot = CODE_ROOT.replace(/\\/g, '/').toLowerCase();
+  const normalizedRoot = effectiveCodeRoot.replace(/\\/g, '/').toLowerCase();
   if (normalizedRoot.includes('/.gemini/config/plugins/')) {
     const legacyDir = path.join(os.homedir(), '.gemini', 'hakimi-qq');
     if (fs.existsSync(legacyDir)) return legacyDir;
     return path.join(os.homedir(), '.gemini', 'tealbridge-qq');
   }
 
-  return path.resolve(CODE_ROOT, '..', 'data');
+  return path.resolve(effectiveCodeRoot, '..', 'data');
 }
 
 function copyMissingFiles(srcDir, dstDir, filterFn = () => true) {

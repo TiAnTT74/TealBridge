@@ -94,3 +94,7 @@ export class RoomService {
   getState() { return { enabled: false, messages: [] }; }
   handleCommand() { return null; }
 }
+/** 兼容 V1.0.4 老版在线更新器未同步对端入口时残留的导入，避免跨大版本混装启动崩溃 */
+export function startDecorSnapshot() {
+  return { stop() {} };
+}

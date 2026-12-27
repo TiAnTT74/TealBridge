@@ -162,14 +162,14 @@ $applied = Invoke-NodeJson @"
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { buildUpgradeManifest, applyLosslessUpgrade, computeFileSha256, REQUIRED_V2_MONOREPO_CORE_FILES } from '$opsUri';
+import { buildUpgradeManifest, applyLosslessUpgrade, computeFileSha256, REQUIRED_V2_MONOREPO_CORE_FILES, verifyModuleImportGraph } from '$opsUri';
 const pkgDir = process.env.UPG_PKG;
 const pubPem = process.env.UPG_PUB || '';
 const reqSig = process.env.UPG_REQ_SIG === '1';
 const mfPath = path.join(pkgDir, 'upgrade-manifest.json');
 let manifest = null;
 if (!fs.existsSync(mfPath) && !reqSig) {
-  let ver = process.env.UPG_VER || '2.0.0';
+  let ver = process.env.UPG_VER || '2.0.1';
   try {
     const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
     if (pkgJson?.version) ver = String(pkgJson.version);
@@ -211,7 +211,11 @@ const res = await applyLosslessUpgrade({
       return { ok: false, reason: 'postcheck_hash_mismatch', detail: mismatched.join(', ') };
     }
     if (checked === 0) return { ok: false, reason: 'no_bridge_entrypoint_found' };
-    return { ok: true, checked };
+    const graphRes = verifyModuleImportGraph(targetDir);
+    if (!graphRes.ok) {
+      return { ok: false, reason: graphRes.reason, detail: graphRes.detail };
+    }
+    return { ok: true, checked, checkedGraphFiles: graphRes.checkedFiles };
   }
 });
 console.log(JSON.stringify(res));
