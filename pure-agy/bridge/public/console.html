@@ -4589,8 +4589,12 @@ button:active:not(:disabled) {
           <span>包含预热预告</span>
         </label>
         <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
+          <input type="checkbox" id="usageAgyResetBroadcastGroupEnabled" checked>
+          <span>播报到群聊</span>
+        </label>
+        <label style="display:inline-flex; align-items:center; gap:5px; font-size:12.5px; white-space:nowrap; cursor:pointer">
           <input type="checkbox" id="usageAgyResetBroadcastPrivate" checked>
-          <span>同时私发主人</span>
+          <span>播报到私聊（主人）</span>
         </label>
       </div>
       <div class="row" style="margin-top:10px; gap:8px; align-items:center; flex-wrap:wrap">
@@ -4623,7 +4627,7 @@ button:active:not(:disabled) {
         </label>
       </div>
       <div class="meta" style="margin-top:8px; line-height:1.65">
-        多群填写说明：多个群号请用英文逗号 <code>,</code> 分隔（也兼容中文逗号或空格），例如 <code>100010001,100010002</code>；留空则自动发往白名单首个群（注意：播报目标群须在「访问控制」白名单内才会发出）。<br>
+        多群填写说明：多个群号请用英文逗号 <code>,</code> 分隔（也兼容中文逗号或空格），例如 <code>100010001,100010002</code>；留空则自动发往白名单首个群（仅勾选「播报到群聊」时生效；播报目标群须在「访问控制」白名单内才会发出）。<br>
         监控地址来源：<a href="https://aihot.news" target="_blank" rel="noopener noreferrer">AIHOT（aihot.news）</a> 公开只读接口（免登录 · 0 Token · 每 20 分钟巡检 · 新勾选平台首次仅建底稿不刷屏）<br>
         <code>https://aihot.news/api/v1/antigravity-resets</code> · <code>codex-resets</code> · <code>claude-resets</code> · <code>minimax-resets</code> · <code>grok-bot-resets</code>
       </div>
@@ -9399,6 +9403,7 @@ document.getElementById('ocGoRefresh')?.addEventListener('click', () => {
 });
 
 async function refreshUsageAgySummary() {
+  const syncEpoch = usageAgyResetSyncEpoch;
   try {
     const q = usageScope.hours > 0
       ? `?hours=${encodeURIComponent(String(usageScope.hours))}`
@@ -9437,23 +9442,32 @@ async function refreshUsageAgySummary() {
     const cacheTbl = document.getElementById('usageAgyCacheTable');
     if (cacheTbl) cacheTbl.innerHTML = renderAgyCacheRowsHtml(sel.recent);
 
+    const canSyncResetUi = syncEpoch === usageAgyResetSyncEpoch && !usageAgyResetBroadcastDirty && !usageAgyResetBroadcastSaving;
     const rbChk = document.getElementById('usageAgyResetBroadcast');
+    const rbGrpEn = document.getElementById('usageAgyResetBroadcastGroupEnabled');
     const rbPriv = document.getElementById('usageAgyResetBroadcastPrivate');
     const rbAnn = document.getElementById('usageAgyResetBroadcastAnnounced');
     const rbGrp = document.getElementById('usageAgyResetBroadcastGroup');
-    if (rbChk && document.activeElement !== rbChk && !usageAgyResetBroadcastDirty) {
+    if (rbChk && document.activeElement !== rbChk && canSyncResetUi) {
       rbChk.checked = c.resetBroadcastEnabled !== false;
     }
-    if (rbPriv && document.activeElement !== rbPriv && !usageAgyResetBroadcastDirty) {
+    if (rbGrpEn && document.activeElement !== rbGrpEn && canSyncResetUi) {
+      rbGrpEn.checked = c.resetBroadcastGroupEnabled !== false;
+    }
+    if (rbPriv && document.activeElement !== rbPriv && canSyncResetUi) {
       rbPriv.checked = c.resetBroadcastPrivateEnabled !== false;
     }
-    if (rbAnn && document.activeElement !== rbAnn && !usageAgyResetBroadcastDirty) {
+    if (rbAnn && document.activeElement !== rbAnn && canSyncResetUi) {
       rbAnn.checked = c.resetBroadcastIncludeAnnounced !== false;
     }
-    if (rbGrp && document.activeElement !== rbGrp && !usageAgyResetBroadcastDirty) {
+    if (rbGrp && document.activeElement !== rbGrp && canSyncResetUi && !usageAgyResetGroupInputDirty) {
       rbGrp.value = String(c.resetBroadcastGroupId || '');
+      usageAgyResetLastValidGroupId = rbGrp.value;
     }
-    if (!usageAgyResetBroadcastDirty) {
+    if (rbGrp && rbGrpEn) {
+      rbGrp.style.opacity = rbGrpEn.checked ? '' : '0.55';
+    }
+    if (canSyncResetUi) {
       const activeSrcs = new Set(Array.isArray(c.resetBroadcastSources) ? c.resetBroadcastSources : ['antigravity', 'codex']);
       document.querySelectorAll('.usage-reset-source-chk').forEach((el) => {
         if (document.activeElement !== el) el.checked = activeSrcs.has(el.dataset.source);
@@ -9463,31 +9477,56 @@ async function refreshUsageAgySummary() {
 }
 
 let usageAgyResetBroadcastDirty = false;
-async function saveUsageAgyResetBroadcast() {
+let usageAgyResetGroupInputDirty = false;
+let usageAgyResetSyncEpoch = 0;
+let usageAgyResetBroadcastSaving = false;
+let usageAgyResetBroadcastSavePending = null;
+let usageAgyResetLastValidGroupId = '';
+async function saveUsageAgyResetBroadcast({ validateGroupAlways = false } = {}) {
+  usageAgyResetSyncEpoch += 1;
+  if (usageAgyResetBroadcastSaving) {
+    usageAgyResetBroadcastSavePending = {
+      validateGroupAlways: Boolean(usageAgyResetBroadcastSavePending?.validateGroupAlways || validateGroupAlways)
+    };
+    return;
+  }
+  usageAgyResetBroadcastSaving = true;
   const rbChk = document.getElementById('usageAgyResetBroadcast');
+  const rbGrpEn = document.getElementById('usageAgyResetBroadcastGroupEnabled');
   const rbPriv = document.getElementById('usageAgyResetBroadcastPrivate');
   const rbAnn = document.getElementById('usageAgyResetBroadcastAnnounced');
   const rbGrp = document.getElementById('usageAgyResetBroadcastGroup');
   const rbMsg = document.getElementById('usageAgyResetBroadcastMsg');
-  const enabled = rbChk ? rbChk.checked : true;
-  const privateEnabled = rbPriv ? rbPriv.checked : true;
-  const includeAnnounced = rbAnn ? rbAnn.checked : true;
-  const sources = Array.from(document.querySelectorAll('.usage-reset-source-chk'))
-    .filter((el) => el.checked)
-    .map((el) => String(el.dataset.source || '').trim())
-    .filter(Boolean);
-  const rawGroupInput = String(rbGrp?.value || '').trim();
-  const groupTokens = rawGroupInput ? rawGroupInput.split(/[,，;；\s]+/).map((s) => s.trim()).filter(Boolean) : [];
-  const badToken = groupTokens.find((s) => !/^\d{5,12}$/.test(s));
-  if (badToken) {
-    if (rbMsg) { rbMsg.textContent = `❌ 群号「${badToken}」格式有误（需 5~12 位数字，多个用逗号分隔）`; rbMsg.className = 'meta err'; }
-    return;
-  }
-  const groupId = [...new Set(groupTokens)].join(',');
-  if (rbGrp && rawGroupInput !== groupId) rbGrp.value = groupId;
   try {
+    const enabled = rbChk ? rbChk.checked : true;
+    const groupEnabled = rbGrpEn ? rbGrpEn.checked : true;
+    const privateEnabled = rbPriv ? rbPriv.checked : true;
+    const includeAnnounced = rbAnn ? rbAnn.checked : true;
+    if (rbGrp) rbGrp.style.opacity = groupEnabled ? '' : '0.55';
+    const sources = Array.from(document.querySelectorAll('.usage-reset-source-chk'))
+      .filter((el) => el.checked)
+      .map((el) => String(el.dataset.source || '').trim())
+      .filter(Boolean);
+    const rawGroupInput = String(rbGrp?.value || '').trim();
+    const groupTokens = rawGroupInput ? rawGroupInput.split(/[,，;；\s]+/).map((s) => s.trim()).filter(Boolean) : [];
+    const badToken = groupTokens.find((s) => !/^\d{5,12}$/.test(s));
+    let groupId = '';
+    let usedFallbackGroup = false;
+    if (badToken) {
+      if (validateGroupAlways || (enabled && groupEnabled)) {
+        if (rbMsg) { rbMsg.textContent = `❌ 群号「${badToken}」格式有误（需 5~12 位数字，多个用逗号分隔）`; rbMsg.className = 'meta err'; }
+        return;
+      }
+      groupId = usageAgyResetLastValidGroupId;
+      usedFallbackGroup = true;
+    } else {
+      groupId = [...new Set(groupTokens)].join(',');
+      usageAgyResetLastValidGroupId = groupId;
+      if (rbGrp && rawGroupInput !== groupId) rbGrp.value = groupId;
+    }
     const r = await api('/api/antigravity-cli/config', 'POST', {
       resetBroadcastEnabled: enabled,
+      resetBroadcastGroupEnabled: groupEnabled,
       resetBroadcastPrivateEnabled: privateEnabled,
       resetBroadcastIncludeAnnounced: includeAnnounced,
       resetBroadcastSources: sources,
@@ -9497,18 +9536,36 @@ async function saveUsageAgyResetBroadcast() {
       if (rbMsg) { rbMsg.textContent = `❌ 保存失败：${r?.error || '未知错误'}`; rbMsg.className = 'meta err'; }
       return;
     }
-    usageAgyResetBroadcastDirty = false;
+    if (!usageAgyResetBroadcastSavePending) {
+      usageAgyResetBroadcastDirty = false;
+      if (!usedFallbackGroup) usageAgyResetGroupInputDirty = false;
+    }
     const srcText = sources.length ? sources.join('+') : '未勾选平台';
+    const targetParts = [];
+    if (groupEnabled) targetParts.push(`群聊(${groupId || '默认白名单首个群'})`);
+    if (privateEnabled) targetParts.push('私聊主人');
+    const targetText = targetParts.length ? targetParts.join(' + ') : '未勾选群聊/私聊（不会发送）';
     const note = enabled
-      ? `已开启（${srcText} → ${groupId || '默认白名单首个群'}${privateEnabled ? ' + 私发主人' : ''}）`
+      ? `已开启（${srcText} → ${targetText}）`
       : '已关闭';
     if (rbMsg) { rbMsg.textContent = `✅ ${note}`; rbMsg.className = 'meta ok'; }
     showConsoleToast(`额度重置播报${note}`);
   } catch (err) {
     if (rbMsg) { rbMsg.textContent = `❌ 保存失败：${err?.message || '未知错误'}`; rbMsg.className = 'meta err'; }
+  } finally {
+    usageAgyResetBroadcastSaving = false;
+    if (usageAgyResetBroadcastSavePending) {
+      const nextOpts = usageAgyResetBroadcastSavePending;
+      usageAgyResetBroadcastSavePending = null;
+      void saveUsageAgyResetBroadcast(nextOpts);
+    }
   }
 }
 document.getElementById('usageAgyResetBroadcast')?.addEventListener('change', () => {
+  usageAgyResetBroadcastDirty = true;
+  void saveUsageAgyResetBroadcast();
+});
+document.getElementById('usageAgyResetBroadcastGroupEnabled')?.addEventListener('change', () => {
   usageAgyResetBroadcastDirty = true;
   void saveUsageAgyResetBroadcast();
 });
@@ -9528,9 +9585,12 @@ document.querySelectorAll('.usage-reset-source-chk').forEach((el) => {
 });
 document.getElementById('usageAgyResetBroadcastGroup')?.addEventListener('input', () => {
   usageAgyResetBroadcastDirty = true;
+  usageAgyResetGroupInputDirty = true;
+  usageAgyResetSyncEpoch += 1;
 });
 document.getElementById('usageAgyResetBroadcastSaveBtn')?.addEventListener('click', () => {
-  void saveUsageAgyResetBroadcast();
+  usageAgyResetBroadcastDirty = true;
+  void saveUsageAgyResetBroadcast({ validateGroupAlways: true });
 });
 
 let usageAgyQuotaAutoTried = false;

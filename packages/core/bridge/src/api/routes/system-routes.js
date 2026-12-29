@@ -19,7 +19,7 @@ import {
 } from '../../ops/dpapi-secrets.js';
 
 export function registerSystemRoutes(add, deps) {
-  const { edition = 'agy', normalizeAntigravityCliConfig, creditLedger, openCodeGoLedger, antigravityCli, openAiCompat, log, tokenLedger, geminiClient, priceTable, cfg, fs, path, ROOT, CODE_ROOT, readRoleState, socialV2, snowlumaHealthSnapshot, readActivityTail, healthSnapshot, unwrap, api, normalizeModeInput, VALID_MODES, readJsonSafe, STATE_DIR, atomicWriteJson, cleanupSocialForModeChange, clearAllSocialV2Timers, drainAllPromptQueues, reconcileSessionPolicies, setupSleepTimerV2, scheduleProactiveCheckV2, sanitizeRoleName, writeRoleState, roleSummaries, ROLE_NAME_MAX, ROLE_CONTENT_MAX_BYTES, validateRoleName, roleFilePath, readRoleContent, roleWarnings, roleCharStats, roleSectionReport, applyRoleInjectLimit, readConfigObject, validateRoleContent, writeRoleContent, knownPresetName, PRESET_NAMES, readPresetPromptText, presetPromptWarnings, presetStatus, installedPresetYaml, renderPresetPromptYaml, backupPresetFile, atomicWriteText, presetSourceYaml, listPresetBackups, PRESET_BACKUP_DIR, extractPresetPrefix, presetPromptBlockers, upsertStyleProfile, saveStyleProfilesStore, styleWindows, queueSlangTask, runStyleExtraction, pending, normalizeOwnerQQ, REASONING_EFFORT_OPTIONS, withTimeout, fetchModelCatalog, modelCatalogErrorLogged, getCreditOverview, getModelListWithRates, REASONING_EFFORT_DEFAULT, normalizeReasoningEffort, manualDirCommand, hardenStateDirAcl, SENSITIVE_RE, allowed, modeAllowed, escapeCqText, redactKnownTokensOnly, bot, text, enterActive, leaveActive, social, flushSummaries, currentRoleHintV2, getSocialV2State, ensureSession, deliverPrompt, appendActivity, saveSocialV2State, sessionPromises, modelAppliedSessions, reverse, collectors, v2TurnStartAt, turnLeaseNoted, toolCallNames, pendingSendToolCalls, sendToolSucceededSessions, forgetAgentToken, seenForwardIds, saveState, pendingWakeKeys, wakeConfigUpdatedKeys, markReadCalledKeys, wakeConfigMissCount, localDrawService, roomService, mind, image, ACTIVITY_LOG, cancelPendingEntry, queued, queuedHintAt, drainPromptQueue, messageMediaStore, styleExtractionCooldowns, cancelSocialTimers, clearSocialV2Timers, DSH_CONTROL_TIMEOUT_MS, cancelAllSocialTimers, CONVERSATION_TOKENS, KNOWN_AGENT_TOKENS, releaseLock, syncSocialLoopTimer, STYLE_PROFILE_STATUS, runtimeOps, rotateSessionWithSummary, rotationState, blockGroupMemberAndSync, unblockGroupMemberAndSync, syncRecordsWithDenyMembers, instanceIdentity, HOLD_FILE, sendReceiptGuard } = deps;
+  const { edition = 'agy', normalizeAntigravityCliConfig, creditLedger, openCodeGoLedger, antigravityCli, syncAgyResetTargets, openAiCompat, log, tokenLedger, geminiClient, priceTable, cfg, fs, path, ROOT, CODE_ROOT, readRoleState, socialV2, snowlumaHealthSnapshot, readActivityTail, healthSnapshot, unwrap, api, normalizeModeInput, VALID_MODES, readJsonSafe, STATE_DIR, atomicWriteJson, cleanupSocialForModeChange, clearAllSocialV2Timers, drainAllPromptQueues, reconcileSessionPolicies, setupSleepTimerV2, scheduleProactiveCheckV2, sanitizeRoleName, writeRoleState, roleSummaries, ROLE_NAME_MAX, ROLE_CONTENT_MAX_BYTES, validateRoleName, roleFilePath, readRoleContent, roleWarnings, roleCharStats, roleSectionReport, applyRoleInjectLimit, readConfigObject, validateRoleContent, writeRoleContent, knownPresetName, PRESET_NAMES, readPresetPromptText, presetPromptWarnings, presetStatus, installedPresetYaml, renderPresetPromptYaml, backupPresetFile, atomicWriteText, presetSourceYaml, listPresetBackups, PRESET_BACKUP_DIR, extractPresetPrefix, presetPromptBlockers, upsertStyleProfile, saveStyleProfilesStore, styleWindows, queueSlangTask, runStyleExtraction, pending, normalizeOwnerQQ, REASONING_EFFORT_OPTIONS, withTimeout, fetchModelCatalog, modelCatalogErrorLogged, getCreditOverview, getModelListWithRates, REASONING_EFFORT_DEFAULT, normalizeReasoningEffort, manualDirCommand, hardenStateDirAcl, SENSITIVE_RE, allowed, modeAllowed, escapeCqText, redactKnownTokensOnly, bot, text, enterActive, leaveActive, social, flushSummaries, currentRoleHintV2, getSocialV2State, ensureSession, deliverPrompt, appendActivity, saveSocialV2State, sessionPromises, modelAppliedSessions, reverse, collectors, v2TurnStartAt, turnLeaseNoted, toolCallNames, pendingSendToolCalls, sendToolSucceededSessions, forgetAgentToken, seenForwardIds, saveState, pendingWakeKeys, wakeConfigUpdatedKeys, markReadCalledKeys, wakeConfigMissCount, localDrawService, roomService, mind, image, ACTIVITY_LOG, cancelPendingEntry, queued, queuedHintAt, drainPromptQueue, messageMediaStore, styleExtractionCooldowns, cancelSocialTimers, clearSocialV2Timers, DSH_CONTROL_TIMEOUT_MS, cancelAllSocialTimers, CONVERSATION_TOKENS, KNOWN_AGENT_TOKENS, releaseLock, syncSocialLoopTimer, STYLE_PROFILE_STATUS, runtimeOps, rotateSessionWithSummary, rotationState, blockGroupMemberAndSync, unblockGroupMemberAndSync, syncRecordsWithDenyMembers, instanceIdentity, HOLD_FILE, sendReceiptGuard } = deps;
   const isDsh = edition === 'dsh';
   const defaultDshProvider = isDsh ? 'workbuddy' : 'workbuddy-global';
   const defaultDshModel = isDsh ? 'deepseek-v4.1-flash' : 'deepseek-v4.1-flash-sg';
@@ -35,7 +35,7 @@ export function registerSystemRoutes(add, deps) {
   add({ method: 'GET', path: '/api/credits/summary', desc: 'WorkBuddy 积分汇总',
         handler: async ({ req, url, sendJson }) => {
           {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           const days = Math.min(30, Math.max(1, Number(url.searchParams.get('days')) || 7));
           const date = String(url.searchParams.get('date') || '').trim() || null;
           sendJson(creditLedger.summary({ days, date }));
@@ -44,7 +44,7 @@ export function registerSystemRoutes(add, deps) {
 
   add({ method: 'GET', path: '/api/opencode-go/summary', desc: 'OpenCode Go 额度与分模型消耗汇总',
         handler: async ({ req, url, sendJson }) => {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           const scope = String(url.searchParams.get('scope') || 'cycle').trim();
           const refresh = url.searchParams.get('refresh') === '1';
           sendJson(await openCodeGoLedger.summary({ scope, refresh }));
@@ -52,7 +52,7 @@ export function registerSystemRoutes(add, deps) {
 
   add({ method: 'GET', path: '/api/antigravity-cli', desc: 'Antigravity CLI（agy.exe）路由、会话与用量汇总',
         handler: async ({ req, url, sendJson }) => {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           if (!antigravityCli) { sendJson({ ok: false, error: 'antigravityCli 未初始化' }, 500); return; }
           const date = String(url.searchParams.get('date') || '').trim() || undefined;
           const hoursRaw = url.searchParams.get('hours');
@@ -62,7 +62,7 @@ export function registerSystemRoutes(add, deps) {
 
   add({ method: 'GET', path: '/api/antigravity-cli/quota', desc: '只读探测 Antigravity CLI 官方配额（/usage）与 AI 积分（/credits）',
         handler: async ({ req, url, sendJson }) => {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           if (!antigravityCli || typeof antigravityCli.probeQuota !== 'function') {
             sendJson({ ok: false, error: 'antigravityCli 配额探测未就绪' }, 500);
             return;
@@ -86,7 +86,7 @@ export function registerSystemRoutes(add, deps) {
 
   add({ method: 'POST', path: '/api/antigravity-cli/config', desc: '热更新 Antigravity CLI 路由与模型配置',
         handler: async ({ req, sendJson, readBody }) => {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           if (!antigravityCli) { sendJson({ ok: false, error: 'antigravityCli 未初始化' }, 500); return; }
           const body = await readBody();
           const configFile = path.join(ROOT, 'config.json');
@@ -109,6 +109,7 @@ export function registerSystemRoutes(add, deps) {
           });
           cfg.antigravityCli = merged;
           antigravityCli.updateConfig(merged);
+          try { syncAgyResetTargets?.(); } catch {}
           if (isDsh) {
             log(`控制台：Antigravity CLI 配置已热更新（enabled=${merged.enabled}, 私聊=${merged.privateEnabled}, 群聊=${merged.groupEnabled}, 模型=${merged.model}/${merged.effort}, 代理=${merged.proxyUrl || 'direct'}）`);
           } else {
@@ -116,8 +117,11 @@ export function registerSystemRoutes(add, deps) {
               ? `白天${String(merged.persistentDaytimeStartHour).padStart(2, '0')}:00~${String(merged.persistentDaytimeEndHour).padStart(2, '0')}:00=${merged.persistentDaytimeIdleMinutes}m/夜间=${merged.persistentIdleMinutes}m`
               : `闲置=${merged.persistentIdleMinutes}m`;
             const srcList = Array.isArray(merged.resetBroadcastSources) ? merged.resetBroadcastSources.join('+') : '';
+            const targetParts = [];
+            if (merged.resetBroadcastGroupEnabled !== false) targetParts.push(`群聊(${merged.resetBroadcastGroupId || '自动首个白名单群'})`);
+            if (merged.resetBroadcastPrivateEnabled !== false) targetParts.push('私聊主人');
             const broadcastNote = merged.resetBroadcastEnabled
-              ? `[${srcList || '无平台'}]→${merged.resetBroadcastGroupId || '自动首个白名单群'}${merged.resetBroadcastPrivateEnabled !== false ? '+主人私聊' : ''}${merged.resetBroadcastIncludeAnnounced !== false ? '(含预告)' : '(仅确认)'}`
+              ? `[${srcList || '无平台'}]→${targetParts.length ? targetParts.join('+') : '未选目标'}${merged.resetBroadcastIncludeAnnounced !== false ? '(含预告)' : '(仅确认)'}`
               : '关';
             const fbNote = merged.fallbackModelEnabled && merged.fallbackModel
               ? `，AGY内部顶班=${merged.fallbackModel}/${merged.fallbackEffort}`
@@ -129,7 +133,7 @@ export function registerSystemRoutes(add, deps) {
 
   add({ method: 'POST', path: '/api/antigravity-cli/rotate', desc: '手动立即轮换 Antigravity CLI 对话',
         handler: async ({ req, sendJson, readBody }) => {
-          if (req.headers['x-agent-token']) { sendJson({ ok: false, error: '该接口仅控制台可用' }, 403); return; }
+          if (rejectAgentOnly(req, sendJson)) return;
           if (!antigravityCli) { sendJson({ ok: false, error: 'antigravityCli 未初始化' }, 500); return; }
           const body = await readBody();
           const key = typeof body?.key === 'string' ? body.key.trim() : '';

@@ -4462,6 +4462,7 @@ async function main() {
     setInterval(() => { void check(); }, SEARCH_BALANCE_INTERVAL).unref?.();
   }
 
+  let agyResetWatch = null;
   function startAgyResetWatch() {
     if (isDsh || typeof createAgyResetWatch !== 'function') return null;
     const watch = createAgyResetWatch({
@@ -4469,6 +4470,7 @@ async function main() {
       getConfig: () => ({
         enabled: cfg.antigravityCli?.resetBroadcastEnabled !== false,
         includeAnnounced: cfg.antigravityCli?.resetBroadcastIncludeAnnounced !== false,
+        groupEnabled: cfg.antigravityCli?.resetBroadcastGroupEnabled !== false,
         privateEnabled: cfg.antigravityCli?.resetBroadcastPrivateEnabled !== false,
         sources: cfg.antigravityCli?.resetBroadcastSources,
         groupId: cfg.antigravityCli?.resetBroadcastGroupId || String(cfg.allow?.groups?.[0] || '').trim(),
@@ -4502,6 +4504,7 @@ async function main() {
       log
     });
     watch.start();
+    agyResetWatch = watch;
     return watch;
   }
 
@@ -4673,7 +4676,7 @@ async function main() {
     // ── 控制台路由表主体（2026-11-09 抽离到 src/api/console-routes.js）──────
     // 稳定依赖走 deps 解构；可变依赖（let 且会重赋值）由 dispatch 的 live getter 实时取值。
     registerConsoleRoutes((spec) => apiRouter.add(spec), {
-      edition, normalizeAntigravityCliConfig, creditLedger, openCodeGoLedger, antigravityCli, initialPrompts, initialPromptMaxChars, canonicalV2Key, setInitialPrompt, log, tokenLedger, geminiClient, registerSystemRoutes,
+      edition, normalizeAntigravityCliConfig, creditLedger, openCodeGoLedger, antigravityCli, syncAgyResetTargets: () => agyResetWatch?.syncTargets?.(), initialPrompts, initialPromptMaxChars, canonicalV2Key, setInitialPrompt, log, tokenLedger, geminiClient, registerSystemRoutes,
       priceTable, cfg, fs, path, ROOT, CODE_ROOT, silenceJudge, trafficGuard, botPermissions, sharedMemory, openAiCompat, genericAdapter, channelManager, readRoleState, socialV2, snowlumaHealthSnapshot,
       readActivityTail, healthSnapshot, unwrap, api, normalizeModeInput, VALID_MODES, readJsonSafe, STATE_DIR,
       atomicWriteJson, cleanupSocialForModeChange, clearAllSocialV2Timers, drainAllPromptQueues, reconcileSessionPolicies, setupSleepTimerV2, scheduleProactiveCheckV2, sanitizeRoleName,

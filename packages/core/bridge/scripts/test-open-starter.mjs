@@ -2941,6 +2941,79 @@ test('agy-reset-watch supports 5 AIHOT platforms, multi-group parsing, fullText 
     });
     const c4 = await watch.checkOnce();
     assert.equal(c4.sent, 3, 'first real event after empty baseline must broadcast to both groups + owner');
+
+    // Check 5: independent group/private switches + syncTargets() mid-interval anti-retroactive + new group + eventMs===0 guard
+    const { normalizeAntigravityCliConfig } = await import(pathToFileURL(path.join(BRIDGE_DIR, 'src', 'antigravity-cli.js')).href);
+    assert.equal(normalizeAntigravityCliConfig({}).resetBroadcastGroupEnabled, true);
+    assert.equal(normalizeAntigravityCliConfig({ resetBroadcastGroupEnabled: false }).resetBroadcastGroupEnabled, false);
+
+    let groupOn = true;
+    let privateOn = true;
+    let groupIdsCfg = '100010001';
+    const splitGrp = [];
+    const splitPriv = [];
+    let splitEvents = [{ id: 's-base', status: 'confirmed', title: '初始基线', confirmedAt: new Date(fakeNow).toISOString() }];
+    const tmpSplit = fs.mkdtempSync(path.join(os.tmpdir(), 'tealbridge-reset-split-'));
+    try {
+      const sw = createAgyResetWatch({
+        stateDir: tmpSplit,
+        getConfig: () => ({ enabled: true, groupEnabled: groupOn, privateEnabled: privateOn, groupId: groupIdsCfg, ownerQQ: '10000001', sources: ['antigravity'] }),
+        fetchJsonImpl: async () => ({ body: JSON.stringify({ events: splitEvents }) }),
+        sendGroupMessage: async (gid, msg) => { splitGrp.push(`${gid}:${msg}`); return true; },
+        sendPrivateMessage: async (uid, msg) => { splitPriv.push(`${uid}:${msg}`); return true; },
+        nowFn: () => fakeNow,
+      });
+      await sw.checkOnce(); // baseline
+
+      // Mid-interval toggle OFF -> event arrives -> toggle ON via syncTargets() (before next checkOnce!)
+      fakeNow += 60_000;
+      groupOn = false;
+      assert.equal(sw.syncTargets(), true);
+      fakeNow += 60_000;
+      splitEvents.unshift({ id: 's-while-off', status: 'confirmed', title: '关群期间公告', confirmedAt: new Date(fakeNow).toISOString() });
+      fakeNow += 60_000;
+      groupOn = true;
+      assert.equal(sw.syncTargets(), true);
+      const rReopen = await sw.checkOnce();
+      assert.equal(rReopen.sent, 1, 'mid-interval toggle OFF->ON must NOT retroactively send to group; only private gets it');
+      assert.equal(splitGrp.length, 0);
+      assert.equal(splitPriv.length, 1);
+
+      // Add a brand-new group 100010002 -> must NOT receive old s-while-off
+      fakeNow += 60_000;
+      groupIdsCfg = '100010001,100010002';
+      assert.equal(sw.syncTargets(), true);
+      const rNewGrp = await sw.checkOnce();
+      assert.equal(rNewGrp.sent, 0);
+      assert.equal(splitGrp.length, 0);
+
+      // New event after reopen -> both groups + owner receive it
+      fakeNow += 60_000;
+      splitEvents.unshift({ id: 's-after', status: 'confirmed', title: '重开后全新公告', confirmedAt: new Date(fakeNow).toISOString() });
+      const rAfter = await sw.checkOnce();
+      assert.equal(rAfter.sent, 3);
+      assert.equal(splitGrp.length, 2);
+      assert.equal(splitPriv.length, 2);
+
+      // eventMs === 0 item: blocked for watermarked group targets, sent once to unwatermarked owner, then baseline-pinned (never loops after 30h TTL)
+      fakeNow += 60_000;
+      splitEvents.unshift({ id: 's-zero-ts', status: 'announced', title: '无时间戳公告' });
+      const rZero1 = await sw.checkOnce();
+      assert.equal(rZero1.sent, 1, 'eventMs===0 blocked on watermarked groups, delivered once to unwatermarked private');
+      assert.equal(splitPriv.length, 3);
+      // Advance 31h (past 30h SEEN_TARGET_TTL_MS): if delivered to all active targets (switch to private-only to finish pinning), must not loop
+      groupOn = false;
+      sw.syncTargets();
+      fakeNow += 31 * 3600_000;
+      const rZero2 = await sw.checkOnce();
+      // First pass after 31h delivers to private-only and pins to baselineIds; next 31h pass must be 0
+      assert.ok(rZero2.sent <= 1);
+      fakeNow += 31 * 3600_000;
+      const rZero3 = await sw.checkOnce();
+      assert.equal(rZero3.sent, 0, 'zero-timestamp item must not loop every 30h after baseline pinning');
+    } finally {
+      fs.rmSync(tmpSplit, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

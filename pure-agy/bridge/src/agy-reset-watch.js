@@ -272,6 +272,10 @@ function fetchViaHttpProxy(urlString, proxyUrl, timeoutMs = FETCH_TIMEOUT_MS, ma
       reject(new Error('代理抓取仅支持 HTTPS 地址'));
       return;
     }
+    if (proxy.protocol !== 'http:') {
+      reject(new Error('代理地址仅支持 HTTP 代理协议'));
+      return;
+    }
     let settled = false;
     let proxyReq;
     let httpsReq;
@@ -380,8 +384,13 @@ function readJsonSafe(file, fallback) {
 function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw err;
+  }
 }
 
 function normalizeSourceState(raw, nowMs = Date.now()) {
@@ -427,7 +436,17 @@ export function createAgyResetWatch({
   const persisted = readJsonSafe(stateFile, null);
   const state = {
     version: 3,
-    sources: {}
+    sources: {},
+    lastActiveTargets: Array.isArray(persisted?.lastActiveTargets)
+      ? persisted.lastActiveTargets.map(String)
+      : null,
+    targetWatermarks: (persisted?.targetWatermarks && typeof persisted.targetWatermarks === 'object')
+      ? Object.fromEntries(
+          Object.entries(persisted.targetWatermarks)
+            .map(([k, v]) => [String(k), Number(v)])
+            .filter(([k, v]) => k && Number.isFinite(v) && v > 0)
+        )
+      : {}
   };
   if (persisted?.version === 3 && persisted?.sources && typeof persisted.sources === 'object') {
     for (const [k, v] of Object.entries(persisted.sources)) {
@@ -480,11 +499,13 @@ export function createAgyResetWatch({
 
   function resolveTargets(cfg) {
     const targets = [];
-    const groupIds = parseResetGroupIds(cfg.groupIds ?? cfg.groupId);
-    const ownerQQ = String(cfg.ownerQQ || '').trim();
-    for (const gid of groupIds) {
-      targets.push({ key: `group:${gid}`, kind: 'group', id: gid });
+    if (cfg.groupEnabled !== false) {
+      const groupIds = parseResetGroupIds(cfg.groupIds ?? cfg.groupId);
+      for (const gid of groupIds) {
+        targets.push({ key: `group:${gid}`, kind: 'group', id: gid });
+      }
     }
+    const ownerQQ = String(cfg.ownerQQ || '').trim();
     if (cfg.privateEnabled !== false && ownerQQ) {
       targets.push({ key: `private:${ownerQQ}`, kind: 'private', id: ownerQQ });
     }
@@ -498,19 +519,46 @@ export function createAgyResetWatch({
     return AIHOT_RESET_SOURCES.filter((s) => keySet.has(s.key));
   }
 
+  function syncTargetsFromConfig(cfgOverride = null) {
+    const cfg = cfgOverride || (typeof getConfig === 'function' ? getConfig() : {}) || {};
+    const now = nowFn();
+    const targets = resolveTargets(cfg);
+    const currentTargetKeys = cfg.enabled ? targets.map((t) => t.key) : [];
+    if (state.lastActiveTargets !== null) {
+      const prevSet = new Set(state.lastActiveTargets);
+      for (const key of currentTargetKeys) {
+        if (!prevSet.has(key)) {
+          // 新启用/重开或新加入的目标：只接收启用之后的新公告，不补发历史旧公告
+          state.targetWatermarks[key] = now;
+        }
+      }
+    }
+    const activeTargetsChanged = state.lastActiveTargets === null
+      || state.lastActiveTargets.length !== currentTargetKeys.length
+      || state.lastActiveTargets.some((k, idx) => k !== currentTargetKeys[idx]);
+    state.lastActiveTargets = currentTargetKeys;
+    return { cfg, now, targets, activeTargetsChanged };
+  }
+
+  function syncTargets() {
+    const { activeTargetsChanged } = syncTargetsFromConfig();
+    if (activeTargetsChanged) saveState();
+    return activeTargetsChanged;
+  }
+
   async function checkOnce() {
     if (checking) return { ok: true, skipped: 'busy' };
     checking = true;
     try {
-      const cfg = (typeof getConfig === 'function' ? getConfig() : {}) || {};
-      const targets = resolveTargets(cfg);
+      const { cfg, now, targets, activeTargetsChanged } = syncTargetsFromConfig();
       if (!cfg.enabled || !targets.length) {
+        if (activeTargetsChanged) saveState();
         return { ok: true, skipped: 'disabled' };
       }
 
-      const now = nowFn();
       const activeSources = resolveActiveSources(cfg);
       if (!activeSources.length) {
+        if (activeTargetsChanged) saveState();
         return { ok: true, skipped: 'no_sources', sent: 0 };
       }
       let totalSent = 0;
@@ -579,17 +627,24 @@ export function createAgyResetWatch({
         const seenTargetSet = new Set(Object.keys(srcState.seenTargetMap));
         let srcSent = 0;
 
+        const deliveredZeroTsIds = new Set();
         for (const target of targets) {
           if (target.kind === 'group' && isMuted(target.id)) {
             continue;
           }
+          const targetWatermark = Number(state.targetWatermarks?.[target.key] || 0);
           const freshItems = items
             .filter((it) => {
               if (baselineSet.has(it.id)) return false;
               if (seenTargetSet.has(`${it.id}|${target.key}`)) return false;
-              if (srcState.suppressThroughMs > 0 && it.eventMs > 0 && it.eventMs <= srcState.suppressThroughMs) return false;
-              if (it.eventMs > 0 && it.eventMs <= srcState.initializedAt) return false;
-              if (it.eventMs > 0 && now - it.eventMs > STALE_ITEM_MAX_AGE_MS) return false;
+              if (it.eventMs <= 0) {
+                if (targetWatermark > 0 || srcState.suppressThroughMs > 0) return false;
+                return true;
+              }
+              if (srcState.suppressThroughMs > 0 && it.eventMs <= srcState.suppressThroughMs) return false;
+              if (targetWatermark > 0 && it.eventMs <= targetWatermark) return false;
+              if (it.eventMs <= srcState.initializedAt) return false;
+              if (now - it.eventMs > STALE_ITEM_MAX_AGE_MS) return false;
               return true;
             })
             .slice(0, MAX_PER_SOURCE_PER_TARGET)
@@ -616,7 +671,15 @@ export function createAgyResetWatch({
             srcState.seenTargetMap[seenKey] = now;
             srcState.seenTargetKeys.push(seenKey);
             seenTargetSet.add(seenKey);
+            if (item.eventMs <= 0) deliveredZeroTsIds.add(item.id);
             log(`[agy-reset-watch] 已向 ${target.key} 播报 ${src.label} 重置：${item.title}`);
+          }
+        }
+        for (const zid of deliveredZeroTsIds) {
+          const doneForAllTargets = targets.every((t) => seenTargetSet.has(`${zid}|${t.key}`) || Number(state.targetWatermarks?.[t.key] || 0) > 0);
+          if (doneForAllTargets && !baselineSet.has(zid)) {
+            srcState.baselineIds.push(zid);
+            baselineSet.add(zid);
           }
         }
         results[src.key] = { ok: true, sent: srcSent };
@@ -659,6 +722,7 @@ export function createAgyResetWatch({
     start,
     stop,
     checkOnce,
+    syncTargets,
     getState: () => JSON.parse(JSON.stringify(state))
   };
 }
