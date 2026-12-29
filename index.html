@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TealBridge · 青桥 — QQ AI 陪伴与多协议 Agent 桥接底座（OneBot v11 / MCP / DeepSeek / Antigravity）</title>
-  <meta name="description" content="TealBridge（青桥）是一款非商业源码可用的 QQ AI 陪伴与多协议 Agent 桥接底座，支持把 Antigravity、WorkBuddy、DeepSeek、OpenAI API 与本地 Ollama 安全接入 QQ 群与私聊，兼容 OneBot v11、Satori v1、腾讯官方 QQ Bot OpenAPI v2 与通用 Webhook。" />
+  <title>TealBridge · 青桥 — 让每一次连接，都自然发生｜QQ AI 陪伴与多协议 Agent 桥接底座</title>
+  <meta name="description" content="TealBridge（青桥）是一款非商业源码可用的 QQ AI 陪伴与多协议 Agent 桥接底座，支持将 Antigravity、WorkBuddy、DeepSeek、OpenAI API 与本地 Ollama 安全接入 QQ 群与私聊，兼容 OneBot v11、Satori v1、腾讯官方 QQ Bot OpenAPI v2 与通用 Webhook。" />
   <meta name="keywords" content="TealBridge,青桥,QQ机器人,QQ AI机器人,OneBot v11,Satori,Antigravity,DeepSeek,Ollama,MCP,AI Agent,Lagrange,LLOneBot,LuckyLilliaBot,桌面控制台" />
   <meta name="robots" content="index, follow" />
   <meta name="msvalidate.01" content="0614AD8335C979D26D5F951CE9AD2CE5" />
@@ -14,7 +14,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="zh_CN" />
   <meta property="og:site_name" content="TealBridge · 青桥" />
-  <meta property="og:title" content="TealBridge · 青桥 — QQ AI 陪伴与多协议 Agent 桥接底座" />
+  <meta property="og:title" content="TealBridge · 青桥 — 让每一次连接，都自然发生" />
   <meta property="og:description" content="将大模型 Agent（Antigravity / WorkBuddy / DeepSeek / 本地 Ollama / MCP）开箱即用安全接入 QQ 群与私聊，自带三步向导、大群防 @ 熔断、轻记忆与桌面控制面板。" />
   <meta property="og:url" content="https://tiantt74.github.io/TealBridge/" />
   <meta property="og:image" content="https://tiantt74.github.io/TealBridge/assets/hero-banner.png" />
@@ -42,74 +42,116 @@
   }
   </script>
 
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('tb-site-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var mode = (stored === 'dark' || stored === 'light') ? stored : (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', mode);
+      } catch (e) {}
+    })();
+  </script>
+
   <style>
     :root {
-      --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+      --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Sarasa UI SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
       --font-mono: 'Cascadia Mono', 'SF Mono', ui-monospace, Consolas, monospace;
 
+      /* 温润宣纸白三层表面阶梯（承袭 console-apple.css 同源色阶） */
       --bg: #FCFCFB;
+      --bg-paper: #F6F4EF;
       --surface: #FFFFFF;
       --surface-subtle: #FAF8F4;
       --surface-sunken: #F2EFE8;
-      --topbar-bg: rgba(252, 252, 251, 0.88);
+      --topbar-bg: rgba(252, 252, 251, 0.86);
 
+      /* 极细暖灰分隔线 */
       --border: rgba(31, 30, 29, 0.095);
       --border-subtle: rgba(31, 30, 29, 0.06);
       --border-strong: rgba(31, 30, 29, 0.16);
 
-      --text: #1F1E1D;
+      /* 文本色阶（满足 WCAG AA 对比度） */
       --text-strong: #111110;
+      --text: #1F1E1D;
       --text-secondary: #43403B;
-      --muted: #6B6760;
+      --muted: #625E57;
+      --eyebrow: #0F766E;
 
+      /* 品牌单点强调：天青玉 Celadon Teal */
       --accent: #0F766E;
       --accent-hover: #0B5E58;
-      --accent-soft: rgba(15, 118, 110, 0.09);
-      --accent-border: rgba(15, 118, 110, 0.26);
-      --code-fg: #0D665F;
+      --accent-soft: rgba(15, 118, 110, 0.085);
+      --accent-soft-strong: rgba(15, 118, 110, 0.14);
+      --accent-border: rgba(15, 118, 110, 0.25);
+      --code-fg: #0D5E57;
 
-      --warn-bg: #FDF5E6;
-      --warn-border: rgba(168, 91, 10, 0.24);
-      --warn-fg: #8A4A08;
+      /* 语义状态 */
+      --ok: #15805D;
+      --ok-soft: rgba(21, 128, 93, 0.10);
+      --warn-bg: #FAF3E6;
+      --warn-border: rgba(168, 91, 10, 0.22);
+      --warn-fg: #7A4107;
+      --info: #0E7490;
+      --amber: #B2620A;
 
-      --shadow-card: 0 1px 2px rgba(31, 30, 29, 0.04), 0 8px 24px -8px rgba(31, 30, 29, 0.06);
-      --shadow-hover: 0 10px 30px -10px rgba(31, 30, 29, 0.12);
-      --radius: 14px;
+      /* 氛围天光与网格 */
+      --hero-glow: radial-gradient(64% 48% at 50% 0%, rgba(15, 118, 110, 0.065) 0%, rgba(15, 118, 110, 0.015) 52%, transparent 100%);
+      --grid-line: rgba(31, 30, 29, 0.032);
+      --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      --shadow-card: 0 1px 2px rgba(31, 30, 29, 0.035), 0 8px 24px -10px rgba(31, 30, 29, 0.06);
+      --shadow-stage: 0 2px 6px rgba(31, 30, 29, 0.04), 0 24px 60px -20px rgba(31, 30, 29, 0.13);
+      --shadow-icon: 0 12px 30px -8px rgba(15, 118, 110, 0.28), 0 2px 6px rgba(31, 30, 29, 0.08);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --radius: 16px;
+      --radius-sm: 10px;
       color-scheme: light;
     }
 
     :root[data-theme="dark"] {
+      /* Onyx 炭灰黑 × 明润天青玉 */
       --bg: #0E0F11;
-      --surface: #191B20;
-      --surface-subtle: #15171C;
-      --surface-sunken: #111317;
-      --topbar-bg: rgba(14, 15, 17, 0.86);
+      --bg-paper: #131519;
+      --surface: #181A1F;
+      --surface-subtle: #14161B;
+      --surface-sunken: #101216;
+      --topbar-bg: rgba(14, 15, 17, 0.84);
 
       --border: rgba(255, 255, 255, 0.09);
       --border-subtle: rgba(255, 255, 255, 0.055);
       --border-strong: rgba(255, 255, 255, 0.16);
 
-      --text: #E6E7EC;
       --text-strong: #F7F8FA;
-      --text-secondary: #C8CBD4;
-      --muted: #9598A4;
+      --text: #E6E7EC;
+      --text-secondary: #C5C8D2;
+      --muted: #989CA8;
+      --eyebrow: #2DD4BF;
 
       --accent: #2DD4BF;
       --accent-hover: #5EEAD4;
       --accent-soft: rgba(45, 212, 191, 0.12);
+      --accent-soft-strong: rgba(45, 212, 191, 0.18);
       --accent-border: rgba(45, 212, 191, 0.28);
       --code-fg: #5EEAD4;
 
-      --warn-bg: rgba(217, 119, 6, 0.12);
-      --warn-border: rgba(245, 158, 11, 0.28);
+      --ok: #34D399;
+      --ok-soft: rgba(52, 211, 153, 0.13);
+      --warn-bg: rgba(217, 119, 6, 0.11);
+      --warn-border: rgba(245, 158, 11, 0.26);
       --warn-fg: #FCD34D;
+      --info: #38BDF8;
+      --amber: #FBBF24;
 
-      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 28px -10px rgba(0, 0, 0, 0.45);
-      --shadow-hover: 0 14px 36px -10px rgba(0, 0, 0, 0.62);
+      --hero-glow: radial-gradient(64% 48% at 50% 0%, rgba(45, 212, 191, 0.085) 0%, rgba(45, 212, 191, 0.02) 52%, transparent 100%);
+      --grid-line: rgba(255, 255, 255, 0.028);
+      --specular: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 32px -12px rgba(0, 0, 0, 0.5);
+      --shadow-stage: 0 2px 10px rgba(0, 0, 0, 0.3), 0 28px 72px -18px rgba(0, 0, 0, 0.72);
+      --shadow-icon: 0 14px 34px -8px rgba(45, 212, 191, 0.24), 0 4px 12px rgba(0, 0, 0, 0.45);
       color-scheme: dark;
     }
 
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
       margin: 0;
@@ -118,32 +160,62 @@
       color: var(--text);
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
     }
 
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--surface-sunken);
+      color: var(--code-fg);
+      border: 1px solid var(--border-subtle);
+    }
 
     .container {
-      max-width: 1080px;
+      width: 100%;
+      max-width: 1120px;
       margin: 0 auto;
       padding: 0 24px;
     }
 
-    /* Top navigation */
+    /* Ambient Hero Backdrop */
+    .hero-backdrop {
+      position: relative;
+      background-image: var(--hero-glow);
+    }
+    .hero-backdrop::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(75% 65% at 50% 18%, #000 10%, transparent 78%);
+      -webkit-mask-image: radial-gradient(75% 65% at 50% 18%, #000 10%, transparent 78%);
+    }
+    .hero-backdrop > * { position: relative; z-index: 1; }
+
+    /* Topbar */
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 40;
+      z-index: 50;
       background: var(--topbar-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border-subtle);
     }
     .topbar-inner {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 64px;
+      height: 60px;
       gap: 16px;
     }
     .brand {
@@ -152,28 +224,48 @@
       gap: 10px;
       color: var(--text-strong);
       font-weight: 700;
-      font-size: 16px;
-      letter-spacing: -0.01em;
+      font-size: 15.5px;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
     }
     .brand:hover { text-decoration: none; }
     .brand img {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      display: block;
     }
+    .brand-sep {
+      width: 1px;
+      height: 13px;
+      background: var(--border-strong);
+    }
+    .brand-cn {
+      font-weight: 500;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 22px;
-      font-size: 14px;
-      color: var(--text-secondary);
+      gap: 24px;
+      font-size: 13.5px;
     }
-    .nav-links a { color: var(--text-secondary); }
-    .nav-links a:hover { color: var(--text-strong); text-decoration: none; }
+    .nav-links a {
+      color: var(--muted);
+      font-weight: 500;
+      transition: color 0.16s var(--ease-out);
+    }
+    .nav-links a:hover {
+      color: var(--text-strong);
+      text-decoration: none;
+    }
+
     .nav-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     /* Buttons */
@@ -183,51 +275,107 @@
       justify-content: center;
       gap: 8px;
       padding: 9px 16px;
-      border-radius: 10px;
+      border-radius: var(--radius-sm);
       font-size: 14px;
       font-weight: 600;
+      line-height: 1.2;
       border: 1px solid var(--border-strong);
       background: var(--surface);
       color: var(--text-strong);
+      box-shadow: var(--specular);
       cursor: pointer;
-      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+      transition: transform 0.18s var(--ease-out), background 0.18s var(--ease-out), border-color 0.18s var(--ease-out), color 0.18s var(--ease-out);
+      white-space: nowrap;
     }
     .btn:hover {
       text-decoration: none;
       border-color: var(--accent-border);
       transform: translateY(-1px);
     }
+    .btn:focus-visible, button:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
     .btn-primary {
       background: var(--accent);
       border-color: var(--accent);
       color: #FFFFFF;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px -4px rgba(15, 118, 110, 0.45);
     }
     :root[data-theme="dark"] .btn-primary {
-      color: #082320;
+      color: #07211E;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px -6px rgba(45, 212, 191, 0.42);
     }
     .btn-primary:hover {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
     }
-    .btn-icon {
-      padding: 8px 11px;
-      font-size: 14px;
+    .btn-sm {
+      padding: 7px 13px;
+      font-size: 13px;
+      border-radius: 9px;
     }
+    .btn-icon {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 9px;
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      color: var(--muted);
+    }
+    .btn-ghost:hover {
+      background: var(--surface-sunken);
+      border-color: transparent;
+      color: var(--text-strong);
+      transform: none;
+    }
+    .icon {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    /* Theme toggle icons controlled purely by CSS (always synced with data-theme) */
+    #themeIconMoon { display: block; }
+    #themeIconSun { display: none; }
+    :root[data-theme="dark"] #themeIconMoon { display: none; }
+    :root[data-theme="dark"] #themeIconSun { display: block; }
 
     /* Hero */
     .hero {
-      padding: 64px 0 48px;
+      padding: 38px 0 20px;
+      text-align: center;
     }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.25fr 0.75fr;
-      gap: 40px;
+    .hero-head {
+      max-width: 740px;
+      margin: 0 auto;
+    }
+    .hero-icon-wrap {
+      display: inline-flex;
       align-items: center;
+      justify-content: center;
+      padding: 5px;
+      border-radius: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--specular), var(--shadow-icon);
+      margin-bottom: 20px;
     }
-    .badge-row {
+    .hero-icon-wrap img {
+      width: 68px;
+      height: 68px;
+      border-radius: 17px;
+      display: block;
+    }
+    .hero-meta {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
+      justify-content: center;
       gap: 8px;
       margin-bottom: 18px;
     }
@@ -239,245 +387,836 @@
       border-radius: 999px;
       font-size: 12.5px;
       font-weight: 600;
+      background: var(--surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      box-shadow: var(--specular);
+    }
+    .pill-accent {
       background: var(--accent-soft);
       color: var(--accent);
-      border: 1px solid var(--accent-border);
+      border-color: var(--accent-border);
     }
-    .pill-muted {
-      background: var(--surface-sunken);
-      color: var(--muted);
-      border-color: var(--border);
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px var(--ok-soft);
     }
     h1 {
       margin: 0 0 14px;
-      font-size: clamp(30px, 4.4vw, 44px);
-      line-height: 1.18;
-      letter-spacing: -0.025em;
+      font-size: clamp(32px, 5vw, 52px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.032em;
       color: var(--text-strong);
+      text-wrap: balance;
     }
     .hero-lead {
-      margin: 0 0 24px;
-      font-size: 16.5px;
+      margin: 0 auto 24px;
+      max-width: 620px;
+      font-size: clamp(15.5px, 1.8vw, 17.5px);
+      line-height: 1.7;
       color: var(--text-secondary);
-      max-width: 600px;
+      text-wrap: balance;
     }
     .hero-cta {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 18px;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 12px;
     }
-    .hero-note {
+    .hero-subnote {
+      margin: 0;
       font-size: 13px;
       color: var(--muted);
-      margin: 0;
-    }
-    .hero-art {
-      display: flex;
-      justify-content: center;
-    }
-    .hero-art img {
-      width: 100%;
-      max-width: 300px;
-      height: auto;
-      border-radius: 24px;
-      filter: drop-shadow(0 18px 34px rgba(15, 118, 110, 0.16));
     }
 
-    /* Sections */
-    section {
-      padding: 44px 0;
+    /* Interactive Product Stage */
+    .stage-wrap {
+      padding: 20px 0 60px;
     }
-    .section-head {
-      margin-bottom: 24px;
-    }
-    .eyebrow {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 6px;
-    }
-    h2 {
-      margin: 0 0 8px;
-      font-size: 26px;
-      letter-spacing: -0.02em;
-      color: var(--text-strong);
-    }
-    .section-desc {
-      margin: 0;
-      color: var(--muted);
-      font-size: 15px;
-    }
-
-    /* Cards Grid */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
-    }
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px 24px;
-      box-shadow: var(--shadow-card);
-    }
-    .card h3 {
-      margin: 0 0 8px;
-      font-size: 17px;
-      color: var(--text-strong);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .card p {
-      margin: 0;
-      font-size: 14.5px;
-      color: var(--text-secondary);
-    }
-    .tag-list {
+    .stage-tabs {
       display: flex;
       flex-wrap: wrap;
+      justify-content: center;
       gap: 6px;
-      margin-top: 14px;
+      margin-bottom: 18px;
     }
-    .mini-tag {
-      font-size: 12px;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: var(--surface-sunken);
+    .stage-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
       color: var(--muted);
-      border: 1px solid var(--border-subtle);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.18s var(--ease-out), color 0.18s var(--ease-out), border-color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
+    }
+    .stage-tab:hover {
+      color: var(--text-strong);
+      background: var(--surface-sunken);
+    }
+    .stage-tab.active {
+      background: var(--surface);
+      color: var(--text-strong);
+      border-color: var(--border);
+      box-shadow: var(--specular), 0 2px 10px -2px rgba(31, 30, 29, 0.08);
+    }
+    .stage-tab .tab-num {
       font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--accent);
+      opacity: 0.9;
     }
 
-    /* Quickstart */
-    .code-card {
+    .window-frame {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border-radius: 18px;
       overflow: hidden;
-      box-shadow: var(--shadow-card);
+      box-shadow: var(--specular), var(--shadow-stage);
     }
-    .code-head {
+    .window-chrome {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 18px;
+      gap: 12px;
+      padding: 11px 16px;
       background: var(--surface-subtle);
       border-bottom: 1px solid var(--border-subtle);
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-strong);
     }
-    .copy-btn {
-      font-size: 12.5px;
-      padding: 5px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
+    .chrome-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
     }
-    .copy-btn:hover { border-color: var(--accent-border); color: var(--accent); }
-    pre {
-      margin: 0;
-      padding: 16px 18px;
-      overflow-x: auto;
+    .win-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .win-dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+    .chrome-addr {
       font-family: var(--font-mono);
-      font-size: 13.5px;
-      line-height: 1.6;
-      color: var(--code-fg);
+      font-size: 12px;
+      color: var(--muted);
+      padding: 3px 10px;
+      border-radius: 6px;
       background: var(--surface);
-    }
-
-    /* Protocol table */
-    .table-wrap {
-      overflow-x: auto;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow-card);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-    }
-    th, td {
-      text-align: left;
-      padding: 13px 16px;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-    th {
-      background: var(--surface-subtle);
-      color: var(--text-strong);
-      font-weight: 600;
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
     }
-    tr:last-child td { border-bottom: none; }
-    td { color: var(--text-secondary); }
-    td strong { color: var(--text-strong); }
+    .chrome-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ok);
+      background: var(--ok-soft);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .zoom-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.16s ease, color 0.16s ease;
+    }
+    .zoom-btn:hover {
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
 
-    /* Screenshots */
-    .shot-card {
+    .stage-viewport {
+      position: relative;
+      background: var(--surface-sunken);
+      cursor: zoom-in;
+      overflow: hidden;
+    }
+    .stage-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      transition: opacity 0.24s var(--ease-out), filter 0.25s var(--ease-out);
+    }
+    /* Dark-Mode Image Dimming: 避免夜间白屏截图眩光，悬停还原清晰原色 */
+    :root[data-theme="dark"] .stage-img {
+      filter: brightness(0.90) contrast(1.03);
+    }
+    :root[data-theme="dark"] .stage-viewport:hover .stage-img {
+      filter: brightness(0.97) contrast(1.01);
+    }
+
+    .stage-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border-top: 1px solid var(--border-subtle);
+    }
+    .stage-caption h2 {
+      margin: 0 0 3px;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--text-strong);
+      letter-spacing: -0.01em;
+    }
+    .stage-caption p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .stage-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tag-chip {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--surface-sunken);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Section Header */
+    section.band {
+      padding: 64px 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+    section.band-paper {
+      background: var(--bg-paper);
+    }
+    .section-head {
+      max-width: 720px;
+      margin-bottom: 32px;
+    }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--eyebrow);
+      margin-bottom: 8px;
+    }
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3.2vw, 32px);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.025em;
+      color: var(--text-strong);
+      text-wrap: balance;
+    }
+    .section-head p {
+      margin: 0;
+      font-size: 15px;
+      color: var(--muted);
+      max-width: 60ch;
+    }
+
+    /* System Topology Diagram */
+    .topo-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px 28px 28px;
+      box-shadow: var(--specular), var(--shadow-card);
+    }
+    .topo-head-row {
+      display: grid;
+      grid-template-columns: 1fr 76px 1.15fr 76px 1fr;
+      margin-bottom: 12px;
+    }
+    .topo-grid {
+      display: grid;
+      grid-template-columns: 1fr 76px 1.15fr 76px 1fr;
+      align-items: center;
+      gap: 0;
+    }
+    .topo-col-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 0 2px;
+    }
+    .topo-col-title-mobile {
+      display: none;
+      margin: 0 0 10px 2px;
+    }
+    .topo-stack {
+      display: grid;
+      grid-template-rows: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .topo-node {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 60px;
+      padding: 10px 13px;
+      border-radius: 11px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      transition: border-color 0.18s var(--ease-out), background 0.18s var(--ease-out);
+    }
+    .topo-node:hover {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .topo-node-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .topo-node strong {
+      font-size: 13.5px;
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+    .topo-node span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .topo-node-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      opacity: 0.75;
+      flex-shrink: 0;
+    }
+
+    .topo-bridge-svg {
+      width: 76px;
+      height: 100%;
+      align-self: stretch;
+      display: block;
+      overflow: visible;
+    }
+    .flow-track {
+      fill: none;
+      stroke: var(--border-strong);
+      stroke-width: 1.25;
+      vector-effect: non-scaling-stroke;
+    }
+    .flow-pulse {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1.75;
+      stroke-dasharray: 5 18;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+      animation: dashFlow 2.6s linear infinite;
+    }
+    @keyframes dashFlow {
+      from { stroke-dashoffset: 46; }
+      to { stroke-dashoffset: 0; }
+    }
+
+    .topo-hub {
+      padding: 20px;
+      border-radius: 16px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--accent-border);
+      box-shadow: var(--specular), 0 12px 32px -16px rgba(15, 118, 110, 0.25);
+      text-align: center;
+    }
+    .topo-hub-head {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+    .topo-hub-head img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+    }
+    .topo-hub-head strong {
+      font-size: 15.5px;
+      color: var(--text-strong);
+    }
+    .topo-hub-sub {
+      margin: 0 0 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .hub-guards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      text-align: left;
+    }
+    .hub-guard {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .hub-guard i {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      flex-shrink: 0;
+    }
+    .topo-mobile-arrow {
+      display: none;
+      justify-content: center;
+      padding: 8px 0;
+      color: var(--accent);
+    }
+
+    /* Bento Grid */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .bento-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      overflow: hidden;
-      box-shadow: var(--shadow-card);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-      cursor: zoom-in;
+      padding: 24px 26px;
+      box-shadow: var(--specular), var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
     }
-    .shot-card:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--shadow-hover);
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+
+    .card-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 10px;
     }
-    .shot-card img {
-      display: block;
-      width: 100%;
-      aspect-ratio: 16 / 10;
-      object-fit: cover;
-      object-position: top;
-      background: var(--surface-sunken);
-      border-bottom: 1px solid var(--border-subtle);
+    .icon-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
     }
-    .shot-meta {
-      padding: 14px 16px;
-    }
-    .shot-meta h3 {
-      margin: 0 0 4px;
-      font-size: 15px;
+    .bento-card h3 {
+      margin: 0 0 8px;
+      font-size: 18.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
       color: var(--text-strong);
     }
-    .shot-meta p {
+    .bento-card p {
       margin: 0;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    /* Route mini matrix inside Bento A */
+    .route-matrix {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .route-item {
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+    .route-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .route-item strong {
       font-size: 13px;
+      color: var(--text-strong);
+    }
+    .route-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+    .route-item span {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Cutaway Security Checklist inside Bento B */
+    .spec-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .spec-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+    .spec-list svg {
+      color: var(--ok);
+      margin-top: 2px;
+      flex-shrink: 0;
+    }
+
+    /* Memory highlight strip inside Bento C */
+    .metric-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .metric-box {
+      padding: 11px 10px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      text-align: center;
+    }
+    .metric-box strong {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 15px;
+      color: var(--text-strong);
+      margin-bottom: 2px;
+    }
+    .metric-box span {
+      font-size: 11.5px;
       color: var(--muted);
     }
 
-    /* Notice banner */
+    /* Interactive 0-Token Mood & Silence Judge Prototype (Bento D) */
+    .sim-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .sim-btn {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s var(--ease-out);
+    }
+    .sim-btn:hover {
+      border-color: var(--accent-border);
+      color: var(--text-strong);
+    }
+    .sim-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+    :root[data-theme="dark"] .sim-btn.active {
+      color: #07211E;
+    }
+
+    .sim-status-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .sim-state-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+    .sim-state-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--ok);
+      transition: background 0.25s ease;
+    }
+    .sim-fatigue {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .sim-bars {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .bar-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .bar-item label strong {
+      font-family: var(--font-mono);
+      color: var(--text-strong);
+    }
+    .bar-track {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-sunken);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.45s var(--ease-out), background 0.3s ease;
+    }
+    .sim-log {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--code-fg);
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+
+    /* Frictionless Quick Start */
+    .qs-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: var(--specular), var(--shadow-card);
+    }
+    .qs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .qs-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .qs-tab {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .qs-tab:hover { color: var(--text-strong); }
+    .qs-tab.active {
+      background: var(--surface);
+      color: var(--text-strong);
+      border-color: var(--border);
+      box-shadow: 0 1px 3px rgba(31, 30, 29, 0.06);
+    }
+    .qs-body {
+      padding: 18px 20px;
+    }
+    .qs-panel { display: none; }
+    .qs-panel.active { display: block; }
+    .qs-panel pre {
+      margin: 0 0 12px;
+      padding: 14px 16px;
+      border-radius: 11px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--code-fg);
+    }
+    .qs-hint {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .trust-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+      margin-top: 18px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .trust-strip span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .trust-strip svg { color: var(--ok); }
+
+    /* Protocols Editorial Grid */
+    .proto-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 28px;
+    }
+    .proto-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 18px 20px;
+      box-shadow: var(--specular), var(--shadow-card);
+    }
+    .proto-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .proto-top strong {
+      font-size: 15px;
+      color: var(--text-strong);
+    }
+    .proto-badge {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-sunken);
+      color: var(--muted);
+      border: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+    .proto-card p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Notice */
     .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
       background: var(--warn-bg);
       border: 1px solid var(--warn-border);
       color: var(--warn-fg);
       border-radius: var(--radius);
-      padding: 16px 20px;
+      padding: 18px 22px;
       font-size: 14px;
+      line-height: 1.65;
     }
-    .notice strong { display: inline-block; margin-bottom: 4px; }
+    .notice svg {
+      flex-shrink: 0;
+      margin-top: 3px;
+    }
+    .notice a {
+      color: inherit;
+      font-weight: 600;
+      text-decoration: underline;
+    }
 
     /* Footer */
     footer {
-      margin-top: 36px;
-      padding: 32px 0 48px;
+      padding: 36px 0 48px;
       border-top: 1px solid var(--border-subtle);
       font-size: 13.5px;
       color: var(--muted);
@@ -489,13 +1228,23 @@
       justify-content: space-between;
       gap: 16px;
     }
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .footer-brand img {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+    }
     .footer-links {
       display: flex;
       flex-wrap: wrap;
       gap: 18px;
     }
     .footer-links a { color: var(--muted); }
-    .footer-links a:hover { color: var(--accent); }
+    .footer-links a:hover { color: var(--accent); text-decoration: none; }
 
     /* Lightbox */
     .lightbox {
@@ -503,28 +1252,60 @@
       inset: 0;
       z-index: 100;
       display: none;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 12px;
       padding: 24px;
-      background: rgba(10, 12, 14, 0.82);
-      backdrop-filter: blur(6px);
+      background: rgba(10, 12, 14, 0.86);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       cursor: zoom-out;
     }
     .lightbox.open { display: flex; }
     .lightbox img {
-      max-width: min(1160px, 95vw);
-      max-height: 88vh;
+      max-width: min(1240px, 95vw);
+      max-height: 84vh;
       border-radius: 12px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+    }
+    .lightbox-cap {
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 13.5px;
+      text-align: center;
     }
 
-    @media (max-width: 820px) {
-      .hero { padding: 40px 0 28px; }
-      .hero-grid { grid-template-columns: 1fr; text-align: left; }
-      .hero-art { order: -1; }
-      .hero-art img { max-width: 210px; }
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    /* Responsive */
+    @media (max-width: 960px) {
       .nav-links { display: none; }
+      .span-7, .span-5 { grid-column: span 12; }
+      .topo-head-row { display: none; }
+      .topo-col-title-mobile { display: block; }
+      .topo-grid {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .topo-bridge-svg { display: none; }
+      .topo-mobile-arrow { display: flex; }
+    }
+    @media (max-width: 640px) {
+      .container { padding: 0 16px; }
+      .hero { padding: 32px 0 20px; }
+      .stage-wrap { padding: 12px 0 44px; }
+      section.band { padding: 44px 0; }
+      .brand-sep, .brand-cn { display: none; }
+      .chrome-addr { max-width: 145px; }
+      .status-chip { display: none; }
+      .route-matrix, .proto-grid, .sim-bars { grid-template-columns: 1fr; }
+      .hub-guards { grid-template-columns: 1fr; }
+      .topo-card, .bento-card { padding: 18px; }
+      .stage-footer { padding: 14px 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .flow-pulse { animation: none; stroke-dasharray: none; opacity: 0.45; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
     }
   </style>
 </head>
@@ -532,222 +1313,538 @@
   <header class="topbar">
     <div class="container topbar-inner">
       <a class="brand" href="#top">
-        <img src="assets/icon.png" alt="TealBridge 图标" />
-        <span>TealBridge · 青桥</span>
+        <img src="assets/icon.png" alt="TealBridge 图标" width="28" height="28" />
+        <span>TealBridge</span>
+        <span class="brand-sep" aria-hidden="true"></span>
+        <span class="brand-cn">青桥</span>
       </a>
       <nav class="nav-links" aria-label="页面导航">
-        <a href="#features">核心特性</a>
+        <a href="#stage">实机演示</a>
+        <a href="#architecture">桥接架构</a>
+        <a href="#capabilities">核心能力</a>
         <a href="#quickstart">快速开始</a>
-        <a href="#protocols">协议兼容</a>
-        <a href="#preview">界面预览</a>
-        <a href="#security">安全边界</a>
+        <a href="#protocols">协议与安全</a>
       </nav>
       <div class="nav-actions">
-        <button class="btn btn-icon" id="themeToggle" type="button" aria-label="切换浅色/深色主题" title="切换浅色/深色主题">☀️</button>
-        <a class="btn btn-primary" href="https://github.com/TiAnTT74/TealBridge" target="_blank" rel="noopener">GitHub 仓库</a>
+        <button class="btn btn-icon" id="themeToggle" type="button" aria-label="切换浅色/深色主题" title="切换浅色/深色主题">
+          <svg class="icon" id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon" id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path>
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/TiAnTT74/TealBridge" target="_blank" rel="noopener">
+          <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.35 1.12 2.92.86.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"></path>
+          </svg>
+          <span>GitHub</span>
+        </a>
       </div>
     </div>
   </header>
 
   <main id="top">
-    <section class="hero">
-      <div class="container hero-grid">
-        <div>
-          <div class="badge-row">
-            <span class="pill" id="latestBadge">最新版本 v2.0.1</span>
-            <span class="pill pill-muted">Node.js >= 22.13</span>
-            <span class="pill pill-muted">PolyForm Noncommercial 1.0</span>
+    <div class="hero-backdrop">
+      <section class="hero">
+        <div class="container hero-head">
+          <div class="hero-icon-wrap">
+            <img src="assets/hero-banner.png" alt="TealBridge 青桥吉祥物徽章" width="68" height="68" />
           </div>
-          <h1>TealBridge · 青桥<br />QQ AI 陪伴与多协议 Agent 桥接底座</h1>
+          <div class="hero-meta">
+            <span class="pill pill-accent">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span id="latestBadge">最新版本 v2.0.1</span>
+            </span>
+            <span class="pill">Node.js ≥ 22.13</span>
+            <span class="pill">PolyForm Noncommercial 1.0</span>
+          </div>
+          <h1>让每一次连接，都自然发生。</h1>
           <p class="hero-lead">
-            把大模型 AI Agent（Antigravity / WorkBuddy / DeepSeek / OpenAI API / 本地 Ollama）开箱即用安全放进真实 QQ 群与私聊。自带三步接入向导、大群防 <code>@</code> 熔断、轻量长期记忆、0-Token 生命感节律与双色桌面控制面板。
+            <strong>TealBridge（青桥）</strong>是一款 QQ AI 陪伴与多协议 Agent 桥接底座。将 Antigravity、WorkBuddy、DeepSeek API 与本地 Ollama 安全放进真实 QQ 群与私聊，自带三步接入向导、大群防 <code>@</code> 熔断、轻记忆与 0-Token 生命节律。
           </p>
           <div class="hero-cta">
-            <a class="btn btn-primary" href="https://github.com/TiAnTT74/TealBridge" target="_blank" rel="noopener">前往 GitHub 查看源码</a>
-            <a class="btn" href="https://github.com/TiAnTT74/TealBridge/releases/latest" target="_blank" rel="noopener">下载最新版 Release</a>
-            <a class="btn" href="#quickstart">30 秒懒人接入</a>
+            <a class="btn btn-primary" href="https://github.com/TiAnTT74/TealBridge" target="_blank" rel="noopener">
+              <span>前往 GitHub 获取源码</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17L17 7M9 7h8v8"></path>
+              </svg>
+            </a>
+            <a class="btn" href="#quickstart">30 秒快速开始</a>
+            <a class="btn btn-ghost" href="https://github.com/TiAnTT74/TealBridge/releases/latest" target="_blank" rel="noopener">Release 更新日志</a>
           </div>
-          <p class="hero-note">
-            定位区别：Koishi / NoneBot2 偏插件脚本开发，TealBridge 专注让「具备 CLI 工具调用 / MCP / 记忆 / 社交仿真的 AI Agent」安全稳定地跑在 QQ 里。
-          </p>
+          <p class="hero-subnote">支持 Windows / macOS / Linux · 开箱内置 <code>node:sqlite</code> · 全端默认闭锁安全隔离</p>
         </div>
-        <div class="hero-art">
-          <img src="assets/hero-banner.png" alt="TealBridge 青桥主题主图" width="300" height="309" />
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="features">
+      <section class="stage-wrap" id="stage" aria-label="实机界面演示">
+        <div class="container">
+          <div class="stage-tabs" role="tablist" aria-label="切换产品实机界面">
+            <button class="stage-tab active" type="button" role="tab" aria-selected="true" data-stage="overview">
+              <span class="tab-num">01</span><span>运行总览</span>
+            </button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="onebot">
+              <span class="tab-num">02</span><span>OneBot 三步向导</span>
+            </button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="mind">
+              <span class="tab-num">03</span><span>深海心智与灵魂</span>
+            </button>
+            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="client">
+              <span class="tab-num">04</span><span>桌面守护面板</span>
+            </button>
+          </div>
+
+          <div class="window-frame">
+            <div class="window-chrome">
+              <div class="chrome-left">
+                <div class="win-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+                <span class="chrome-addr" id="stageAddr">127.0.0.1:3100 · TealBridge 青桥控制台</span>
+              </div>
+              <div class="chrome-right">
+                <span class="status-chip" id="stageStatus"><span class="live-dot" aria-hidden="true"></span>OneBot v11 · 已就绪</span>
+                <button class="zoom-btn" type="button" id="stageZoomBtn">
+                  <svg class="icon" style="width:13px;height:13px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path>
+                  </svg>
+                  <span>放大原图</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="stage-viewport" id="stageViewport" title="点击查看大图">
+              <img class="stage-img" id="stageImg" src="assets/console-overview.png" alt="TealBridge 控制台运行总览实机界面" />
+            </div>
+
+            <div class="stage-footer">
+              <div class="stage-caption">
+                <h2 id="stageTitle">运行总览 — 状态、模式与大脑一屏掌控</h2>
+                <p id="stageDesc">实时掌握 OneBot 网关连线、二代主动仿真模式、代理自动探测与 CLI / API 大脑热切状态（全脱敏实机演示环境）。</p>
+              </div>
+              <div class="stage-tags" id="stageTags">
+                <span class="tag-chip">温润宣纸白 / 炭灰黑双色</span>
+                <span class="tag-chip">代理一键自动探测</span>
+                <span class="tag-chip">静默开关即时生效</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="band band-paper" id="architecture">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Core Capabilities</div>
-          <h2>为什么选择 TealBridge（青桥）？</h2>
-          <p class="section-desc">从多模型直连、多协议接入，到情绪节律与默认闭锁安全，围绕真实 QQ 群聊痛点打磨。</p>
+          <div class="eyebrow">Architecture</div>
+          <h2>一座桥，打通多大脑与开放聊天协议</h2>
+          <p>Koishi / NoneBot2 偏插件脚本开发，TealBridge 专注把「具备 CLI 工具调用、MCP、长期记忆与社交仿真能力的 AI Agent」安全、低门槛地放进真实 QQ 群。</p>
         </div>
-        <div class="grid-2">
-          <article class="card">
-            <h3>🧠 多大脑自由切换</h3>
-            <p>同时提供 <code>pure-agy</code> 与 <code>pure-dsh</code> 两条路线：支持 Antigravity 无头 CLI / 侧栏懒人直连、WorkBuddy（DSH），也支持直接填 DeepSeek / OpenAI 兼容 API Key 或连本地 Ollama，随时在控制台热切。</p>
-            <div class="tag-list">
-              <span class="mini-tag">Antigravity</span>
-              <span class="mini-tag">DeepSeek API</span>
-              <span class="mini-tag">WorkBuddy DSH</span>
-              <span class="mini-tag">Ollama</span>
-              <span class="mini-tag">MCP</span>
+
+        <div class="topo-card">
+          <div class="topo-head-row" aria-hidden="true">
+            <div class="topo-col-title">AI 大脑输入</div>
+            <div></div>
+            <div class="topo-col-title" style="text-align:center">桥接安全中枢</div>
+            <div></div>
+            <div class="topo-col-title">开放聊天协议</div>
+          </div>
+          <div class="topo-grid">
+            <div>
+              <div class="topo-col-title topo-col-title-mobile">AI 大脑输入</div>
+              <div class="topo-stack">
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>Antigravity（pure-agy）</strong>
+                    <span>CLI 常驻进程池 / 侧栏懒人直连</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>WorkBuddy（pure-dsh）</strong>
+                    <span>DSH Preset 与安全沙箱工具面</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>DeepSeek / OpenAI API</strong>
+                    <span>免客户端直填 Key · 会话独立隔离</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>本地 Ollama 模型</strong>
+                    <span>内网零云端费用 · 自由混搭热切</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+              </div>
+            </div>
+
+            <svg class="topo-bridge-svg" viewBox="0 0 76 100" preserveAspectRatio="none" aria-hidden="true">
+              <path class="flow-track" d="M 0 11.2 C 38 11.2, 38 50, 76 50" />
+              <path class="flow-track" d="M 0 37.1 C 38 37.1, 38 50, 76 50" />
+              <path class="flow-track" d="M 0 62.9 C 38 62.9, 38 50, 76 50" />
+              <path class="flow-track" d="M 0 88.8 C 38 88.8, 38 50, 76 50" />
+              <path class="flow-pulse" d="M 0 11.2 C 38 11.2, 38 50, 76 50" />
+              <path class="flow-pulse" d="M 0 37.1 C 38 37.1, 38 50, 76 50" style="animation-delay:-0.7s" />
+              <path class="flow-pulse" d="M 0 62.9 C 38 62.9, 38 50, 76 50" style="animation-delay:-1.4s" />
+              <path class="flow-pulse" d="M 0 88.8 C 38 88.8, 38 50, 76 50" style="animation-delay:-2.0s" />
+            </svg>
+            <div class="topo-mobile-arrow" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"></path></svg>
+            </div>
+
+            <div class="topo-hub">
+              <div class="topo-hub-head">
+                <img src="assets/icon.png" alt="" width="28" height="28" aria-hidden="true" />
+                <strong>TealBridge · 青桥核心</strong>
+              </div>
+              <p class="topo-hub-sub">统一鉴权、工具安全阀、记忆检索与节律引擎</p>
+              <div class="hub-guards">
+                <div class="hub-guard"><i></i><span>白名单 Fail-Closed</span></div>
+                <div class="hub-guard"><i></i><span>37 工具防逃逸</span></div>
+                <div class="hub-guard"><i></i><span>大群防 @ 熔断</span></div>
+                <div class="hub-guard"><i></i><span>BM25 记忆与心智</span></div>
+              </div>
+            </div>
+
+            <svg class="topo-bridge-svg" viewBox="0 0 76 100" preserveAspectRatio="none" aria-hidden="true">
+              <path class="flow-track" d="M 0 50 C 38 50, 38 11.2, 76 11.2" />
+              <path class="flow-track" d="M 0 50 C 38 50, 38 37.1, 76 37.1" />
+              <path class="flow-track" d="M 0 50 C 38 50, 38 62.9, 76 62.9" />
+              <path class="flow-track" d="M 0 50 C 38 50, 38 88.8, 76 88.8" />
+              <path class="flow-pulse" d="M 0 50 C 38 50, 38 11.2, 76 11.2" style="animation-delay:-0.4s" />
+              <path class="flow-pulse" d="M 0 50 C 38 50, 38 37.1, 76 37.1" style="animation-delay:-1.1s" />
+              <path class="flow-pulse" d="M 0 50 C 38 50, 38 62.9, 76 62.9" style="animation-delay:-1.7s" />
+              <path class="flow-pulse" d="M 0 50 C 38 50, 38 88.8, 76 88.8" style="animation-delay:-2.3s" />
+            </svg>
+            <div class="topo-mobile-arrow" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"></path></svg>
+            </div>
+
+            <div>
+              <div class="topo-col-title topo-col-title-mobile">开放聊天协议</div>
+              <div class="topo-stack">
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>OneBot v11</strong>
+                    <span>Lagrange / LLOneBot / 反向 &amp; 正向 WS</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>腾讯官方 QQ Bot v2</strong>
+                    <span>OpenAPI Webhook + Ed25519 验签</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>Satori v1</strong>
+                    <span>Chronocat / Koishi 标准对接</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+                <div class="topo-node">
+                  <div class="topo-node-main">
+                    <strong>通用 Webhook &amp; WS</strong>
+                    <span>Bearer Token 鉴权接入自建前端</span>
+                  </div>
+                  <span class="topo-node-dot" aria-hidden="true"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="capabilities">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">Capabilities</div>
+          <h2>为真实 QQ 群聊痛点打磨的四项核心设计</h2>
+          <p>不止能“接上回复”，更把额度风控、隐私边界、记忆查账与像活人一样的聊天节奏落到实处。</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card span-7">
+            <div>
+              <div class="card-kicker">
+                <span class="icon-badge">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+                    <path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+                  </svg>
+                </span>
+                <span>多大脑路由 · 共享核心引擎</span>
+              </div>
+              <h3>按手头工具任选大脑，控制台随时热切</h3>
+              <p>所有路线共享同一套 <code>@tealbridge/core</code> 底座，配置与记忆存放在独立 <code>DATA_DIR</code>，切换大脑或跨版本升级都不丢数据。</p>
+            </div>
+            <div class="route-matrix">
+              <div class="route-item">
+                <div class="route-item-head">
+                  <strong>API Key / Ollama 直连</strong>
+                  <span class="route-path">pure-agy/</span>
+                </div>
+                <span>填 DeepSeek / OpenAI 兼容 Key 即可开聊，零客户端门槛。</span>
+              </div>
+              <div class="route-item">
+                <div class="route-item-head">
+                  <strong>Antigravity CLI 与侧栏</strong>
+                  <span class="route-path">pure-agy/</span>
+                </div>
+                <span>支持常驻进程池热态响应、原生侧边栏与代理自动探测。</span>
+              </div>
+              <div class="route-item">
+                <div class="route-item-head">
+                  <strong>WorkBuddy 国内版（DSH）</strong>
+                  <span class="route-path">pure-dsh/</span>
+                </div>
+                <span>内置 DSH Preset、工具白名单与全量模型目录同步。</span>
+              </div>
+              <div class="route-item">
+                <div class="route-item-head">
+                  <strong>已有机器人参考改造</strong>
+                  <span class="route-path">dual-dsh-agy/</span>
+                </div>
+                <span>纯架构指南与 MCP 扩展参考，不强绑任何旧代码。</span>
+              </div>
             </div>
           </article>
-          <article class="card">
-            <h3>🔌 标准多协议接入向导</h3>
-            <p>不捆绑闭源客户端，纯 Node 原生实现标准 OneBot v11 反向/正向 WebSocket，内置三步配置向导与本机协议端扫描，并原生兼容 Satori v1、腾讯官方 QQ Bot OpenAPI v2（Ed25519 验签）与通用 Webhook。</p>
-            <div class="tag-list">
-              <span class="mini-tag">OneBot v11</span>
-              <span class="mini-tag">Satori v1</span>
-              <span class="mini-tag">QQ Bot OpenAPI v2</span>
-              <span class="mini-tag">Webhook / WS</span>
+
+          <article class="bento-card span-5">
+            <div>
+              <div class="card-kicker">
+                <span class="icon-badge">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    <path d="M9 12l2 2 4-4"></path>
+                  </svg>
+                </span>
+                <span>Fail-Closed 透明防线</span>
+              </div>
+              <h3>默认闭锁，把越权与泄密挡在门外</h3>
+              <p>每一层关键路径都默认按拒绝未知访问设计，并通过双系统 98 项 CI 回归校验。</p>
+            </div>
+            <ul class="spec-list">
+              <li>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+                <span><strong>白名单闭锁</strong>：<code>allowAllWhenEmpty: false</code>，未勾选群与好友一律静默忽略。</span>
+              </li>
+              <li>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+                <span><strong>应用层工具闸门</strong>：37 工具枚举 + <code>realpathSync</code> 防目录逃逸 + 三维动作权限矩阵。</span>
+              </li>
+              <li>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+                <span><strong>凭据与诊断加固</strong>：Windows DPAPI 加密配置、全内存脱敏诊断 ZIP 与带回滚无损升级。</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="bento-card span-5">
+            <div>
+              <div class="card-kicker">
+                <span class="icon-badge">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+                  </svg>
+                </span>
+                <span>轻记忆与视觉省流</span>
+              </div>
+              <h3>免装 Ollama 也能记住重要细节</h3>
+              <p>内置纯 JS Okapi BM25 与 Node 原生 <code>node:sqlite FTS5</code>，零编译开箱即用；私聊与群聊记忆物理隔离。</p>
+            </div>
+            <ul class="spec-list">
+              <li>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+                <span><strong>真增量提速</strong>：向量库按字节偏移增量读取，SQLite WAL 定期自动瘦身。</span>
+              </li>
+              <li>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+                <span><strong>可插拔插座</strong>：支持 <code>builtin</code> / <code>external-http</code> / <code>hybrid</code>，异常自动回退。</span>
+              </li>
+            </ul>
+            <div class="metric-row">
+              <div class="metric-box">
+                <strong>201 年</strong>
+                <span>农历与 24 节气</span>
+              </div>
+              <div class="metric-box">
+                <strong>3×2 / 3×3</strong>
+                <span>GIF 九宫格省流</span>
+              </div>
+              <div class="metric-box">
+                <strong>0 编译</strong>
+                <span>免 Python / C++</span>
+              </div>
             </div>
           </article>
-          <article class="card">
-            <h3>🫧 0-Token 生命感与免依赖记忆</h3>
-            <p>内置 4×4 临界阻尼情绪振子（DLO）、Borbély 睡眠昼夜节律、Ex-Gaussian 自然打字节奏与 201 年农历节气查账；长期记忆内置纯 JS Okapi BM25 + SQLite FTS5，免装 Ollama 即可跑，同时预留可插拔外部记忆接口。</p>
-            <div class="tag-list">
-              <span class="mini-tag">node:sqlite FTS5</span>
-              <span class="mini-tag">Okapi BM25</span>
-              <span class="mini-tag">DLO Mood</span>
-              <span class="mini-tag">0-Token 沉默判官</span>
+
+          <article class="bento-card span-7">
+            <div>
+              <div class="card-kicker">
+                <span class="icon-badge">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                  </svg>
+                </span>
+                <span>0-Token 生命感 · 迷你交互演示</span>
+              </div>
+              <h3>TA 的心事与边界，不烧 Token 也能自然运转</h3>
+              <p>内置 4×4 临界阻尼情绪振子（DLO）、Borbély 睡眠昼夜节律、0-Token 沉默判官与大群防 <code>@</code> 熔断。点下面场景，直观感受本地引擎如何先于大模型做出反应：</p>
             </div>
-          </article>
-          <article class="card">
-            <h3>🛡️ 默认闭锁（Fail-Closed）安全防线</h3>
-            <p>白名单默认拒绝未知群/好友；应用层 37 工具白名单 + <code>realpathSync</code> 防逃逸；大群高频 <code>@</code> 冷却防抖与 <code>429</code> 退避熔断；Windows DPAPI 加密 <code>config.json</code>、全内存脱敏诊断 ZIP 与带回滚的无损升级脚手架。</p>
-            <div class="tag-list">
-              <span class="mini-tag">Fail-Closed</span>
-              <span class="mini-tag">Traffic Guard</span>
-              <span class="mini-tag">Windows DPAPI</span>
-              <span class="mini-tag">Lossless Upgrade</span>
+
+            <div class="sim-box" aria-live="polite">
+              <div class="sim-controls" role="group" aria-label="切换场景体验">
+                <button class="sim-btn active" type="button" data-sim="sunny">午后晴朗闲聊</button>
+                <button class="sim-btn" type="button" data-sim="sleepy">深夜犯困将眠</button>
+                <button class="sim-btn" type="button" data-sim="spam">大群高频 @ 刷屏</button>
+                <button class="sim-btn" type="button" data-sim="serious">严肃话题静默</button>
+              </div>
+              <div class="sim-status-row">
+                <span class="sim-state-pill"><span class="sim-state-dot" id="simDot"></span><span id="simState">清醒中 · 自然接话</span></span>
+                <span class="sim-fatigue" id="simFatigue">Borbély 疲劳 24% · 精力 86%</span>
+              </div>
+              <div class="sim-bars">
+                <div class="bar-item">
+                  <label><span>活力 (Arousal)</span><strong id="simValA">86%</strong></label>
+                  <div class="bar-track"><div class="bar-fill" id="simBarA" style="width:86%"></div></div>
+                </div>
+                <div class="bar-item">
+                  <label><span>愉悦 (Pleasure)</span><strong id="simValP">88%</strong></label>
+                  <div class="bar-track"><div class="bar-fill" id="simBarP" style="width:88%"></div></div>
+                </div>
+                <div class="bar-item">
+                  <label><span>静默拦截倾向</span><strong id="simValS">15%</strong></label>
+                  <div class="bar-track"><div class="bar-fill" id="simBarS" style="width:15%"></div></div>
+                </div>
+              </div>
+              <div class="sim-log" id="simLog">[DLO 心智] 午后精力充沛，以 Ex-Gaussian 自然打字节奏参与群聊，历史附图已自动折叠省流。</div>
             </div>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="quickstart">
+    <section class="band band-paper" id="quickstart">
       <div class="container">
         <div class="section-head">
           <div class="eyebrow">Quick Start</div>
-          <h2>两种上手方式：交给 AI 自动装，或 3 行命令启动</h2>
-          <p class="section-desc">支持 Windows / macOS / Linux（需 Node.js &gt;= 22.13.0，内置 <code>node:sqlite</code>，免装 Python / C++ 编译环境）。</p>
+          <h2>30 秒上手：发给 AI 自动装，或 3 行命令启动</h2>
+          <p>首次启动会自动隔离初始化 <code>DATA_DIR</code> 并内置 3 套即用人设模板；老用户（V0.3 ~ V1.0.x）也支持一键识别与无损迁移。</p>
         </div>
-        <div class="grid-2">
-          <div class="code-card">
-            <div class="code-head">
-              <span>🚀 懒人法：直接发给任意 AI 编程助手（Antigravity / Cursor / Trae / Claude Code）</span>
-              <button class="copy-btn" type="button" data-copy="aiPrompt">复制</button>
+
+        <div class="qs-shell">
+          <div class="qs-bar">
+            <div class="qs-tabs" role="tablist" aria-label="选择安装方式">
+              <button class="qs-tab active" type="button" role="tab" aria-selected="true" data-qs="ai">扔给 AI 一键装（推荐）</button>
+              <button class="qs-tab" type="button" role="tab" aria-selected="false" data-qs="git">Git 命令行</button>
+              <button class="qs-tab" type="button" role="tab" aria-selected="false" data-qs="zip">免 Git 压缩包</button>
             </div>
-            <pre id="aiPrompt">帮我安装并启动这个项目：https://github.com/TiAnTT74/TealBridge</pre>
+            <button class="btn btn-sm" type="button" id="qsCopyBtn">
+              <svg class="icon" style="width:14px;height:14px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span id="qsCopyLabel">复制当前命令</span>
+            </button>
           </div>
-          <div class="code-card">
-            <div class="code-head">
-              <span>⌨️ 开发者命令行启动（控制台默认 http://127.0.0.1:3100）</span>
-              <button class="copy-btn" type="button" data-copy="cliCmd">复制</button>
+          <div class="qs-body">
+            <div class="qs-panel active" id="qs-ai">
+              <pre>帮我安装（或升级）并启动这个项目：https://github.com/TiAnTT74/TealBridge</pre>
+              <p class="qs-hint">直接发给 Antigravity / WorkBuddy / Cursor / Trae / Claude Code 即可——仓库内置安装协议会自动补齐 Node.js、区分全新安装与老版本迁移，并拉起控制面板（<code>http://127.0.0.1:3199</code>）。</p>
             </div>
-            <pre id="cliCmd">git clone https://github.com/TiAnTT74/TealBridge.git
+            <div class="qs-panel" id="qs-git">
+              <pre>git clone https://github.com/TiAnTT74/TealBridge.git
 cd TealBridge
 npm install &amp;&amp; npm test
 npm run start:agy</pre>
+              <p class="qs-hint">使用 WorkBuddy（DSH）路线时将最后一行替换为 <code>npm run start:dsh</code>；启动后浏览器打开 <code>http://127.0.0.1:3100</code> 按三步向导接入即可。</p>
+            </div>
+            <div class="qs-panel" id="qs-zip">
+              <pre>Invoke-WebRequest -Uri "https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip" -OutFile "TealBridge.zip"
+Expand-Archive -Path "TealBridge.zip" -DestinationPath "." -Force
+cd TealBridge-main
+npm install &amp;&amp; npm run start:agy</pre>
+              <p class="qs-hint">macOS / Linux 可用 <code>curl -L -o TealBridge.zip https://github.com/TiAnTT74/TealBridge/archive/refs/heads/main.zip &amp;&amp; unzip TealBridge.zip</code>，或直接到 <a href="https://github.com/TiAnTT74/TealBridge/releases/latest" target="_blank" rel="noopener">Releases 页面</a> 下载最新正式包。</p>
+            </div>
           </div>
         </div>
+
+        <div class="trust-strip">
+          <span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+            Node.js ≥ 22.13.0（免 Python / C++ 编译）
+          </span>
+          <span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+            GitHub Actions 跨平台 CI（Windows + Linux × Node 22 / 24）
+          </span>
+          <span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg>
+            内置隐私扫雷与全量 ESM 模块依赖校验
+          </span>
+        </div>
       </div>
     </section>
 
-    <section id="protocols">
+    <section class="band" id="protocols">
       <div class="container">
         <div class="section-head">
-          <div class="eyebrow">Ecosystem Compatibility</div>
-          <h2>支持的 QQ 协议接入端</h2>
-          <p class="section-desc">TealBridge 仅提供标准桥接与控制台，不附带也不分发闭源 QQ 客户端，可自由搭配以下协议端。</p>
+          <div class="eyebrow">Compatibility &amp; Safety</div>
+          <h2>开放协议兼容与安全边界</h2>
+          <p>TealBridge 不附带也不分发闭源 QQ 客户端，统一通过标准开放协议对接你偏好的协议端。</p>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>接入方案</th>
-                <th>协议类型</th>
-                <th>适用场景</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Lagrange.OneBot</strong></td>
-                <td>OneBot v11（反向 / 正向 WS）</td>
-                <td>无头纯协议，不依赖桌面 QQ 客户端，适合 Docker 与跨平台长期挂机</td>
-              </tr>
-              <tr>
-                <td><strong>LuckyLilliaBot / LLOneBot</strong></td>
-                <td>OneBot v11</td>
-                <td>支持 Docker、无头与桌面端，WebUI 配好反向 WS <code>ws://127.0.0.1:3100/onebot/v11/ws</code> 即连</td>
-              </tr>
-              <tr>
-                <td><strong>腾讯官方 QQ Bot OpenAPI v2</strong></td>
-                <td>官方 Webhook + Ed25519 验签</td>
-                <td>走 QQ 开放平台官方接口，免装第三方协议端</td>
-              </tr>
-              <tr>
-                <td><strong>Satori v1 / 通用 Webhook &amp; WS</strong></td>
-                <td>Satori / Generic v1</td>
-                <td>对接 Chronocat、Koishi 或自建聊天前端</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
 
-    <section id="preview">
-      <div class="container">
-        <div class="section-head">
-          <div class="eyebrow">Interface Preview</div>
-          <h2>温润宣纸白 / Onyx 炭灰黑 · 实机界面预览</h2>
-          <p class="section-desc">以下截图采集自全脱敏演示环境，点击任意图片可放大查看。</p>
+        <div class="proto-grid">
+          <article class="proto-card">
+            <div class="proto-top">
+              <strong>Lagrange.OneBot</strong>
+              <span class="proto-badge">OneBot v11 · 推荐无头</span>
+            </div>
+            <p>不依赖官方桌面 QQ 客户端，跨平台适合 Docker 与长期无头挂机，控制台支持一键配置。</p>
+          </article>
+          <article class="proto-card">
+            <div class="proto-top">
+              <strong>LuckyLilliaBot / LLOneBot</strong>
+              <span class="proto-badge">OneBot v11 · 活跃</span>
+            </div>
+            <p>支持 Docker、无头与桌面端，在 WebUI 填入反向 WS 地址 <code>ws://127.0.0.1:3100/onebot/v11/ws</code> 即连。</p>
+          </article>
+          <article class="proto-card">
+            <div class="proto-top">
+              <strong>腾讯官方 QQ Bot OpenAPI v2</strong>
+              <span class="proto-badge">官方开放平台</span>
+            </div>
+            <p>直连 QQ 开放平台官方 Webhook（内置 Ed25519 验签与重放防护），免装第三方框架。</p>
+          </article>
+          <article class="proto-card">
+            <div class="proto-top">
+              <strong>Satori v1 / 通用 Webhook</strong>
+              <span class="proto-badge">可扩展多通道</span>
+            </div>
+            <p>支持 Chronocat / Koishi 的 Satori v1 协议及带 Bearer Token 鉴权的通用自建前端。</p>
+          </article>
         </div>
-        <div class="grid-2">
-          <figure class="shot-card" data-full="assets/console-overview.png">
-            <img src="assets/console-overview.png" alt="TealBridge 控制台运行总览界面" loading="lazy" />
-            <figcaption class="shot-meta">
-              <h3>1. 控制台运行总览</h3>
-              <p>运行状态、OneBot 接入、本地代理自动探测与模型热切。</p>
-            </figcaption>
-          </figure>
-          <figure class="shot-card" data-full="assets/onebot-wizard.png">
-            <img src="assets/onebot-wizard.png" alt="TealBridge OneBot v11 三步接入向导" loading="lazy" />
-            <figcaption class="shot-meta">
-              <h3>2. OneBot v11 三步接入向导</h3>
-              <p>常见协议端预设模板与本机配置一键扫描导入。</p>
-            </figcaption>
-          </figure>
-          <figure class="shot-card" data-full="assets/mind-overview.png">
-            <img src="assets/mind-overview.png" alt="TealBridge 深海心智与昼夜节律看板" loading="lazy" />
-            <figcaption class="shot-meta">
-              <h3>3. 心智动力学与节律</h3>
-              <p>DLO 情绪振子、Borbély 昼夜睡眠模型与群聊社交状态。</p>
-            </figcaption>
-          </figure>
-          <figure class="shot-card" data-full="assets/client-services.png">
-            <img src="assets/client-services.png" alt="TealBridge 桌面客户端控制面板" loading="lazy" />
-            <figcaption class="shot-meta">
-              <h3>4. 桌面客户端控制面板</h3>
-              <p>服务守护、Windows 账户隔离、DPAPI 保险箱状态与一键检更。</p>
-            </figcaption>
-          </figure>
-        </div>
-      </div>
-    </section>
 
-    <section id="security">
-      <div class="container">
-        <div class="notice">
-          <strong>⚠️ 使用前说明与许可范围</strong><br />
-          1. 本项目采用 <strong>PolyForm-Noncommercial-1.0.0</strong> 协议发布，仅限非商业学习、研究与个人自用。<br />
-          2. 将个人 QQ 接入第三方非官方协议端或在高频刷屏大群使用个人 AI 额度，均可能触发平台限流或账号风控；请优先使用专用测试小号与备用额度，并阅读仓库内的 <a href="https://github.com/TiAnTT74/TealBridge/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a> 与 <a href="https://github.com/TiAnTT74/TealBridge/blob/main/README.md" target="_blank" rel="noopener">完整 README 文档</a>。
+        <div class="notice" style="margin-top:24px">
+          <svg class="icon" style="width:19px;height:19px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <div>
+            <strong>使用前说明与许可范围</strong>：本项目采用 <strong>PolyForm-Noncommercial-1.0.0</strong> 协议发布，仅限非商业学习、研究与个人自用。将个人 QQ 接入第三方非官方协议端或在高频刷屏大群挂入个人 AI 额度均可能触发平台限流或风控；请优先使用专用测试小号与备用额度，并查阅仓库内 <a href="https://github.com/TiAnTT74/TealBridge/blob/main/SECURITY.md" target="_blank" rel="noopener">SECURITY.md</a> 与 <a href="https://github.com/TiAnTT74/TealBridge/blob/main/README.md" target="_blank" rel="noopener">完整 README 文档</a>。
+          </div>
         </div>
       </div>
     </section>
@@ -755,73 +1852,230 @@ npm run start:agy</pre>
 
   <footer>
     <div class="container footer-inner">
-      <div>© TealBridge Contributors · 青桥（非商业源码可用 · PolyForm-Noncommercial-1.0.0）</div>
+      <div class="footer-brand">
+        <img src="assets/icon.png" alt="" width="22" height="22" aria-hidden="true" />
+        <span>TealBridge · 青桥 — 非商业源码可用（PolyForm-Noncommercial-1.0.0）</span>
+      </div>
       <div class="footer-links">
         <a href="https://github.com/TiAnTT74/TealBridge" target="_blank" rel="noopener">GitHub 仓库</a>
         <a href="https://github.com/TiAnTT74/TealBridge/releases" target="_blank" rel="noopener">版本发布</a>
         <a href="https://github.com/TiAnTT74/TealBridge/issues" target="_blank" rel="noopener">问题反馈</a>
+        <a href="https://github.com/TiAnTT74/TealBridge/blob/main/docs/V2.0.0%E5%8D%87%E7%BA%A7%E4%B8%8E%E9%AD%94%E6%94%B9%E8%BF%81%E7%A7%BB%E6%8C%87%E5%8D%97.md" target="_blank" rel="noopener">升级迁移指南</a>
         <a href="https://github.com/TiAnTT74/TealBridge/blob/main/SECURITY.md" target="_blank" rel="noopener">安全策略</a>
         <a href="https://github.com/TiAnTT74/TealBridge/blob/main/LICENSE" target="_blank" rel="noopener">许可协议</a>
       </div>
     </div>
   </footer>
 
-  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览">
-    <img id="lightboxImg" src="" alt="放大预览图" />
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="界面原图放大预览">
+    <img id="lightboxImg" src="assets/console-overview.png" alt="界面原图放大预览" />
+    <div class="lightbox-cap" id="lightboxCap">按 Esc 或点击空白处关闭</div>
   </div>
 
   <script>
     (function () {
-      const root = document.documentElement;
-      const toggle = document.getElementById('themeToggle');
-      const stored = localStorage.getItem('tb-site-theme');
-      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const initial = stored || (prefersDark ? 'dark' : 'light');
+      var root = document.documentElement;
+      var toggle = document.getElementById('themeToggle');
 
       function applyTheme(mode) {
         root.setAttribute('data-theme', mode);
-        toggle.textContent = mode === 'dark' ? '🌙' : '☀️';
+        toggle.title = mode === 'dark' ? '切换至温润宣纸浅色' : '切换至 Onyx 炭灰深色';
       }
-      applyTheme(initial);
+      applyTheme(root.getAttribute('data-theme') || 'light');
 
       toggle.addEventListener('click', function () {
-        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-        localStorage.setItem('tb-site-theme', next);
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem('tb-site-theme', next); } catch (e) {}
         applyTheme(next);
       });
 
-      document.querySelectorAll('.copy-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          const target = document.getElementById(btn.getAttribute('data-copy'));
-          if (!target) return;
-          navigator.clipboard.writeText(target.textContent.trim()).then(function () {
-            const old = btn.textContent;
-            btn.textContent = '已复制';
-            setTimeout(function () { btn.textContent = old; }, 1600);
-          }).catch(function () {});
+      /* 1. Interactive Product Stage */
+      var stageData = {
+        overview: {
+          src: 'assets/console-overview.png',
+          alt: 'TealBridge 控制台运行总览实机界面',
+          addr: '127.0.0.1:3100 · TealBridge 青桥控制台',
+          status: 'OneBot v11 · 已就绪',
+          title: '运行总览 — 状态、模式与大脑一屏掌控',
+          desc: '实时掌握 OneBot 网关连线、二代主动仿真模式、代理自动探测与 CLI / API 大脑热切状态（全脱敏实机演示环境）。',
+          tags: ['温润宣纸白 / 炭灰黑双色', '代理一键自动探测', '静默开关即时生效']
+        },
+        onebot: {
+          src: 'assets/onebot-wizard.png',
+          alt: 'TealBridge OneBot v11 三步接入向导实机界面',
+          addr: '127.0.0.1:3100 · OneBot v11 接入向导',
+          status: 'Lagrange · 反向 WS 已连接',
+          title: '三步连接任意标准 OneBot v11 网关',
+          desc: '原生兼容 Lagrange.OneBot、LuckyLilliaBot / LLOneBot、OpenQQ 等协议端，支持反向 WS 免端口直连与本机配置扫描。',
+          tags: ['三步连好 QQ', '常见框架预设模板', '零第三方私有 SDK']
+        },
+        mind: {
+          src: 'assets/mind-overview.png',
+          alt: 'TealBridge 深海心智与昼夜节律看板实机界面',
+          addr: '127.0.0.1:3100 · 深海心智与灵魂',
+          status: '清醒中 · 精力 86%',
+          title: 'TA 的心事，只对你坦白',
+          desc: '融合 4×4 PAD 三层情绪动力学、Borbély 睡眠昼夜节律、群聊潜水留痕与立体群友认知网络，赋予 AI 真实陪伴节奏。',
+          tags: ['DLO 情绪振子', 'Borbély 昼夜节律', '群聊潜水留痕']
+        },
+        client: {
+          src: 'assets/client-services.png',
+          alt: 'TealBridge 桌面客户端控制面板实机界面',
+          addr: '127.0.0.1:3199 · TealBridge 桌面控制面板',
+          status: '2 / 2 · 主进程在线',
+          title: '桌面守护面板 — 看护、隔离与安全状态一览',
+          desc: '一键启停与看护服务、Windows 独立账户凭据隔离、DPAPI 系统保险箱状态、全内存脱敏诊断与在线检更。',
+          tags: ['Win11 DWM 主题同步', 'DPAPI 密钥保险箱', '一键复制脱敏诊断']
+        }
+      };
+
+      var stageImg = document.getElementById('stageImg');
+      var stageAddr = document.getElementById('stageAddr');
+      var stageStatus = document.getElementById('stageStatus');
+      var stageTitle = document.getElementById('stageTitle');
+      var stageDesc = document.getElementById('stageDesc');
+      var stageTags = document.getElementById('stageTags');
+      var currentStageKey = 'overview';
+
+      document.querySelectorAll('.stage-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var key = tab.getAttribute('data-stage');
+          var info = stageData[key];
+          if (!info || key === currentStageKey) return;
+          currentStageKey = key;
+
+          document.querySelectorAll('.stage-tab').forEach(function (b) {
+            var active = b === tab;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+
+          stageImg.style.opacity = '0.35';
+          setTimeout(function () {
+            stageImg.src = info.src;
+            stageImg.alt = info.alt;
+            stageAddr.textContent = info.addr;
+            stageStatus.innerHTML = '<span class="live-dot" aria-hidden="true"></span>' + info.status;
+            stageTitle.textContent = info.title;
+            stageDesc.textContent = info.desc;
+            stageTags.innerHTML = info.tags.map(function (t) {
+              return '<span class="tag-chip">' + t + '</span>';
+            }).join('');
+            stageImg.style.opacity = '1';
+          }, 90);
         });
       });
 
-      const lightbox = document.getElementById('lightbox');
-      const lightboxImg = document.getElementById('lightboxImg');
-      document.querySelectorAll('.shot-card').forEach(function (card) {
-        card.addEventListener('click', function () {
-          lightboxImg.src = card.getAttribute('data-full');
-          lightbox.classList.add('open');
-        });
-      });
-      lightbox.addEventListener('click', function () {
-        lightbox.classList.remove('open');
-      });
+      /* 2. Lightbox */
+      var lightbox = document.getElementById('lightbox');
+      var lightboxImg = document.getElementById('lightboxImg');
+      var lightboxCap = document.getElementById('lightboxCap');
+      function openLightbox() {
+        var info = stageData[currentStageKey] || stageData.overview;
+        lightboxImg.src = info.src;
+        lightboxImg.alt = info.alt;
+        lightboxCap.textContent = info.title + '（按 Esc 或点击空白处关闭）';
+        lightbox.classList.add('open');
+      }
+      document.getElementById('stageViewport').addEventListener('click', openLightbox);
+      document.getElementById('stageZoomBtn').addEventListener('click', openLightbox);
+      lightbox.addEventListener('click', function () { lightbox.classList.remove('open'); });
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape') lightbox.classList.remove('open');
       });
 
+      /* 3. 0-Token Mood & Silence Judge Micro-Prototype */
+      var simData = {
+        sunny: {
+          dot: 'var(--ok)',
+          state: '清醒中 · 自然接话',
+          fatigue: 'Borbély 疲劳 24% · 精力 86%',
+          a: 86, p: 88, s: 15,
+          sColor: 'var(--accent)',
+          log: '[DLO 心智] 午后精力充沛，以 Ex-Gaussian 自然打字节奏参与群聊，历史附图已自动折叠省流。'
+        },
+        sleepy: {
+          dot: 'var(--amber)',
+          state: '困倦蓄眠 · 语气温柔放慢',
+          fatigue: 'Borbély 疲劳 78% · 精力 28%',
+          a: 28, p: 72, s: 64,
+          sColor: 'var(--amber)',
+          log: '[Borbély 节律] 深夜疲劳度升高，主动收短回复长度，非必要群消息转入温和潜水留痕。'
+        },
+        spam: {
+          dot: 'var(--info)',
+          state: '大群防 @ 护盾激活 · 合并冷却中',
+          fatigue: 'Traffic Guard 限流保护 · 主人私聊免疫',
+          a: 54, p: 60, s: 94,
+          sColor: 'var(--info)',
+          log: '[Traffic Guard] 检测到单群短时高频 @ 刷屏，自动触发合并防抖与指数退避，0 Token 拦截保护额度免受 429 风控。'
+        },
+        serious: {
+          dot: 'var(--muted)',
+          state: '严肃话题静默 · 礼貌旁观',
+          fatigue: '0-Token 沉默判官命中 · 零开销跳过',
+          a: 48, p: 58, s: 91,
+          sColor: 'var(--muted)',
+          log: '[0-Token 沉默判官] 识别到群友正在讨论严肃正事，主动保持克制不插嘴玩梗，仅记录上下文留痕。'
+        }
+      };
+
+      document.querySelectorAll('.sim-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var key = btn.getAttribute('data-sim');
+          var d = simData[key];
+          if (!d) return;
+          document.querySelectorAll('.sim-btn').forEach(function (b) {
+            b.classList.toggle('active', b === btn);
+          });
+          document.getElementById('simDot').style.background = d.dot;
+          document.getElementById('simState').textContent = d.state;
+          document.getElementById('simFatigue').textContent = d.fatigue;
+          document.getElementById('simValA').textContent = d.a + '%';
+          document.getElementById('simValP').textContent = d.p + '%';
+          document.getElementById('simValS').textContent = d.s + '%';
+          document.getElementById('simBarA').style.width = d.a + '%';
+          document.getElementById('simBarP').style.width = d.p + '%';
+          var barS = document.getElementById('simBarS');
+          barS.style.width = d.s + '%';
+          barS.style.background = d.sColor;
+          document.getElementById('simLog').textContent = d.log;
+        });
+      });
+
+      /* 4. Quick Start Tabs & Copy */
+      var activeQs = 'ai';
+      document.querySelectorAll('.qs-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          activeQs = tab.getAttribute('data-qs');
+          document.querySelectorAll('.qs-tab').forEach(function (b) {
+            var on = b === tab;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          document.querySelectorAll('.qs-panel').forEach(function (p) {
+            p.classList.toggle('active', p.id === 'qs-' + activeQs);
+          });
+        });
+      });
+
+      var copyBtn = document.getElementById('qsCopyBtn');
+      var copyLabel = document.getElementById('qsCopyLabel');
+      copyBtn.addEventListener('click', function () {
+        var pre = document.querySelector('#qs-' + activeQs + ' pre');
+        if (!pre) return;
+        navigator.clipboard.writeText(pre.textContent.trim()).then(function () {
+          copyLabel.textContent = '已复制到剪贴板';
+          setTimeout(function () { copyLabel.textContent = '复制当前命令'; }, 1600);
+        }).catch(function () {});
+      });
+
+      /* 5. Live latest GitHub Release tag (graceful static fallback v2.0.1) */
       fetch('https://api.github.com/repos/TiAnTT74/TealBridge/releases/latest')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (data) {
           if (data && data.tag_name) {
-            const badge = document.getElementById('latestBadge');
+            var badge = document.getElementById('latestBadge');
             if (badge) badge.textContent = '最新版本 ' + data.tag_name;
           }
         })
